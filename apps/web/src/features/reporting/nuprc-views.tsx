@@ -114,7 +114,16 @@ function Coverage({
   );
 }
 
-function Notes({ notes, notRecorded }: { notes: string[]; notRecorded: string[] }) {
+function Notes({
+  notes,
+  notRecorded,
+  notAvailable,
+}: {
+  notes: string[];
+  notRecorded: string[];
+  /** Absent in reports issued before the field existed. */
+  notAvailable: string[] | undefined;
+}) {
   return (
     <div className="grid gap-4 md:grid-cols-2">
       <div className="space-y-2">
@@ -135,6 +144,19 @@ function Notes({ notes, notRecorded }: { notes: string[]; notRecorded: string[] 
             <li key={n}>{n}</li>
           ))}
         </ul>
+        {notAvailable && notAvailable.length > 0 ? (
+          <>
+            <h3 className="flex items-center gap-2 pt-2 text-sm font-semibold">
+              <Info className="size-4 text-info" aria-hidden />
+              Not currently available
+            </h3>
+            <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+              {notAvailable.map((n) => (
+                <li key={n}>{n}</li>
+              ))}
+            </ul>
+          </>
+        ) : null}
       </div>
     </div>
   );
@@ -356,7 +378,11 @@ export function QuarterlyView({
         )}
       </Section>
 
-      <Notes notes={report.notes} notRecorded={report.notRecorded} />
+      <Notes
+        notes={report.notes}
+        notRecorded={report.notRecorded}
+        notAvailable={report.notAvailable}
+      />
     </div>
   );
 }
@@ -479,7 +505,7 @@ export function MonthlyView({
         )}
       </Section>
 
-      <Notes notes={log.notes} notRecorded={log.notRecorded} />
+      <Notes notes={log.notes} notRecorded={log.notRecorded} notAvailable={log.notAvailable} />
     </div>
   );
 }
