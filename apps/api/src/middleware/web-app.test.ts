@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { brotliCompressSync, gzipSync } from 'node:zlib';
 import { afterAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { makeApp } from '../test/context.js';
@@ -10,6 +11,11 @@ mkdirSync(path.join(dist, 'assets'));
 writeFileSync(path.join(dist, 'index.html'), '<!doctype html><title>Flame</title>');
 writeFileSync(path.join(dist, 'assets', 'index-abc123.js'), 'console.info(1);');
 writeFileSync(path.join(dist, 'favicon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+// A build file with compressed copies, as apps/web/vite.config.ts writes them.
+// Different text in each copy, so a test can tell which one was sent.
+writeFileSync(path.join(dist, 'assets', 'big-def456.js'), 'plain');
+writeFileSync(path.join(dist, 'assets', 'big-def456.js.br'), brotliCompressSync('from-br'));
+writeFileSync(path.join(dist, 'assets', 'big-def456.js.gz'), gzipSync('from-gz'));
 afterAll(() => {
   rmSync(dist, { recursive: true, force: true });
 });
@@ -18,13 +24,68 @@ const app = makeApp({ webAppDir: dist });
 
 describe('serving the web app from the API origin', () => {
   it('serves index.html for the root and for client-side routes, uncached', async () => {
-    for (const url of ['/', '/sign-in', '/organisations/x/facilities?tab=assets']) {
+    for (const url of ['/', '/login', '/app/o/x/facilities?tab=assets']) {
       const res = await request(app).get(url);
       expect(res.status, url).toBe(200);
       expect(res.headers['content-type']).toMatch(/text\/html/);
       expect(res.headers['cache-control']).toBe('no-cache');
       expect(res.text).toContain('<title>Flame</title>');
     }
+  });
+
+  it('lets search engines list public pages and keeps the rest out', async () => {
+    for (const url of ['/', '/methodology', '/methodology/editions/abc', '/docs']) {
+      const res = await request(app).get(url);
+      expect(res.status, url).toBe(200);
+      expect(res.headers['x-robots-tag'], url).toBeUndefined();
+    }
+    for (const url of ['/login', '/forgot-password', '/invite/t', '/reset-password/t', '/app']) {
+      const res = await request(app).get(url);
+      expect(res.status, url).toBe(200);
+      expect(res.headers['x-robots-tag'], url).toBe('noindex');
+    }
+  });
+
+  it('answers an unknown page with 404 and the app, which shows its not-found page', async () => {
+    for (const url of ['/pricing', '/sign-in', '/methodology/editions', '/dev/mailbox']) {
+      const res = await request(app).get(url);
+      expect(res.status, url).toBe(404);
+      expect(res.headers['x-robots-tag'], url).toBe('noindex');
+      expect(res.text).toContain('<title>Flame</title>');
+    }
+  });
+
+  it('removes a trailing slash with a permanent redirect, keeping the query', async () => {
+    const res = await request(app).get('/methodology/?x=1');
+    expect(res.status).toBe(301);
+    expect(res.headers.location).toBe('/methodology?x=1');
+    const slashes = await request(app).get('//evil.example//');
+    expect(slashes.status).toBe(301);
+    expect(slashes.headers.location).toBe('/evil.example');
+  });
+
+  it('serves the Brotli or gzip copy of a build file to browsers that accept it', async () => {
+    const br = await request(app).get('/assets/big-def456.js').set('Accept-Encoding', 'gzip, br');
+    expect(br.status).toBe(200);
+    expect(br.headers['content-encoding']).toBe('br');
+    expect(br.headers['content-type']).toMatch(/javascript/);
+    expect(br.headers.vary).toMatch(/Accept-Encoding/);
+    expect(br.headers['cache-control']).toBe('public, max-age=31536000, immutable');
+
+    expect(br.text).toBe('from-br');
+
+    const gz = await request(app)
+      .get('/assets/big-def456.js')
+      .set('Accept-Encoding', 'gzip, br;q=0');
+    expect(gz.headers['content-encoding']).toBe('gzip');
+    expect(gz.text).toBe('from-gz');
+
+    const plain = await request(app)
+      .get('/assets/big-def456.js')
+      .set('Accept-Encoding', 'identity');
+    expect(plain.headers['content-encoding']).toBeUndefined();
+    expect(plain.text).toBe('plain');
+    expect(plain.headers.vary).toMatch(/Accept-Encoding/);
   });
 
   it('caches hashed build files for a year and other files briefly', async () => {
@@ -51,7 +112,7 @@ describe('serving the web app from the API origin', () => {
   });
 
   it('does not answer state-changing requests with the HTML page', async () => {
-    const res = await request(app).post('/sign-in').send({});
+    const res = await request(app).post('/login').send({});
     expect(res.status).not.toBe(200);
   });
 

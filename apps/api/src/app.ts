@@ -9,6 +9,7 @@ import { authenticate, requireAuth } from './middleware/authenticate.js';
 import { csrfProtection } from './middleware/csrf.js';
 import { errorHandler, notFoundHandler } from './middleware/error-handler.js';
 import { proxyMisconfigurationWarning } from './middleware/proxy-check.js';
+import { canonicalHost, seoRouter } from './middleware/seo.js';
 import { webAppRouter } from './middleware/web-app.js';
 import { requireOrganisation } from './middleware/organisation-context.js';
 import { authRouter, createSignInLimiters } from './modules/auth/auth.routes.js';
@@ -89,6 +90,13 @@ export function createApp({
   );
   app.use(pinoHttp({ logger }));
   app.use(proxyMisconfigurationWarning(logger, config.trustProxy));
+  // One public address: other hosts and plain HTTP are redirected to it (when configured).
+  if (config.publicOrigin) app.use(canonicalHost(config.publicOrigin));
+  // API responses are data, never pages to list in search results.
+  app.use(API, (_req, res, next) => {
+    res.setHeader('X-Robots-Tag', 'noindex');
+    next();
+  });
   app.use(express.json({ limit: '1mb' }));
   app.use(cookieParser());
 
@@ -132,6 +140,16 @@ export function createApp({
     openApi ??= buildOpenApiDocument({ cookieName: config.session.cookieName });
     res.set('Cache-Control', 'public, max-age=300').json(openApi);
   });
+
+  // robots.txt and sitemap.xml: published methodology editions are the only dynamic pages.
+  app.use(
+    seoRouter(config.publicOrigin, async () =>
+      (await methodology.listPublished()).map((e) => ({
+        path: `/methodology/editions/${encodeURIComponent(e.id)}`,
+        lastModified: e.approvedAt,
+      })),
+    ),
+  );
 
   // The web app's files and client-side routes, before session handling: they need none.
   if (webAppDir) app.use(webAppRouter(webAppDir));
