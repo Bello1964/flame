@@ -387,7 +387,7 @@ export function QuarterlyView({
   );
 }
 
-/** The monthly flare and vent log (regulation 20). */
+/** The monthly flare and vent log (regulation 15). */
 export function MonthlyView({
   log,
   downloads,

@@ -860,7 +860,7 @@ export const DOCUMENTED_ROUTES: DocumentedRoute[] = [
     tag: 'NUPRC reports',
     summary: 'NUPRC monthly flare and vent log (live)',
     description:
-      'The items regulation 20(4) of the 2023 Regulations names, for approved flaring and venting records in the month, with monthly totals per flare source. The unpublished Metering and Data Collection Standards layout is not claimed.',
+      'The items regulation 15(4) of the 2023 Regulations (S.I. No. 47 of 2023) names, for approved flaring and venting records in the month, with monthly totals per flare source. The unpublished Metering and Data Collection Standards layout is not claimed.',
     access: 'organisation',
     permission: 'report:read',
     query: nuprcMonthlyQuerySchema,

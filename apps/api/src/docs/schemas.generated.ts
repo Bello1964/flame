@@ -4626,7 +4626,7 @@ export const sharedSchemas: Record<string, Record<string, unknown>> = {
     ],
     additionalProperties: false,
     description:
-      'One flaring or venting entry of the monthly log (NUPRC Regulations 2023, reg. 20(4)).',
+      'One flaring or venting entry of the monthly log (NUPRC Regulations 2023, S.I. 47, reg. 15(4)).',
   },
   NuprcMonthlySourceTotalDto: {
     type: 'object',

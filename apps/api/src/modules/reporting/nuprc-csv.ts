@@ -98,7 +98,7 @@ export function quarterlyCsv(report: NuprcQuarterlyReportDto, part: QuarterlyPar
   }
 }
 
-/** Monthly flare and vent log (regulation 20) as CSV: the entries, or the totals. */
+/** Monthly flare and vent log (regulation 15) as CSV: the entries, or the totals. */
 export function monthlyCsv(log: NuprcMonthlyLogDto, part: MonthlyPart): string {
   if (part === 'totals') {
     return file([

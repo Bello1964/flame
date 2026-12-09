@@ -45,10 +45,10 @@ export const QUARTERLY_SOURCE: NuprcSourceDto = {
 
 export const MONTHLY_SOURCE: NuprcSourceDto = {
   title:
-    'Gas Flaring, Venting and Methane Emissions (Prevention of Waste and Pollution) Regulations, 2023 — regulation 20',
+    'Gas Flaring, Venting and Methane Emissions (Prevention of Waste and Pollution) Regulations, 2023 (S.I. No. 47 of 2023) — regulation 15',
   issuer: NUPRC,
-  url: 'https://www.nuprc.gov.ng/upload/nuprc_laws/Gas_Flaring_Venting_and_Methane_Reg_2023_cd4e70a88c3295914a6466e9.pdf',
-  note: 'Entries hold the items regulation 20(4) names (date, time, duration, rates, volumes, gas source or type), with monthly flare and vent totals (regulation 20(2)). Logs are due within 21 days after the month ends (regulation 20(1)). This log does not claim regulatory compliance.',
+  url: 'https://faolex.fao.org/docs/pdf/nig231711.pdf',
+  note: 'Entries hold the items regulation 15(4) names (date, time, duration, rates, volumes, gas source or type), with monthly flare and vent totals (regulation 15(2)). Logs are due within 21 days after the month ends (regulation 15(1)). Regulation numbers are as gazetted (Official Gazette No. 125, Vol. 110, 12 July 2023; the linked copy is the gazette scan held by FAOLEX). This log does not claim regulatory compliance.',
 };
 
 const FLARING: readonly ActivityType[] = [
@@ -104,7 +104,7 @@ const QUARTERLY_NOT_RECORDED = [
 ];
 
 const MONTHLY_NOT_RECORDED = [
-  'Monthly report of natural gas produced, utilised and disposed of (regulation 21): gas produced, gas-oil ratio, own use, offtake deliveries and the associated gas utilisation factor are not recorded in Flame',
+  'Monthly report of natural gas produced, utilised and disposed of (regulation 18): gas produced, gas-oil ratio, own use, offtake deliveries and the associated gas utilisation factor are not recorded in Flame',
 ];
 
 /** NUPRC formats Flame cannot follow because they are not currently available to it. */
@@ -719,7 +719,7 @@ export class NuprcService {
     const otherReleases = placed.filter((r) => r.activityType === 'OTHER_RELEASE').length;
     if (otherReleases > 0) {
       notes.push(
-        `${String(otherReleases)} approved other gas release record(s) are outside regulation 20 and not listed.`,
+        `${String(otherReleases)} approved other gas release record(s) are outside regulation 15 and not listed.`,
       );
     }
 

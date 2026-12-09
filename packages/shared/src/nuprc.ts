@@ -158,7 +158,7 @@ export interface NuprcQuarterlyReportDto {
   notes: string[];
 }
 
-/** One flaring or venting entry of the monthly log (NUPRC Regulations 2023, reg. 20(4)). */
+/** One flaring or venting entry of the monthly log (NUPRC Regulations 2023, S.I. 47, reg. 15(4)). */
 export interface NuprcMonthlyLogEntryDto {
   recordId: string;
   facilityName: string;
