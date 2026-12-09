@@ -1,4 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import path from 'node:path';
 import express, { Router, type RequestHandler } from 'express';
 import {
@@ -16,7 +17,7 @@ export interface WebAppOptions {
   /** A published methodology edition's title and summary, or null if there is none. */
   findPublishedEdition: (
     id: string,
-  ) => Promise<{ title: string; edition: number; summary: string } | null>;
+  ) => Promise<{ id: string; title: string; edition: number; summary: string } | null>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -48,7 +49,7 @@ async function pageHead(
   pathname: string,
   kind: SitePageKind,
   options: WebAppOptions,
-): Promise<{ head: PageHead; found: boolean }> {
+): Promise<{ head: PageHead; found: boolean; lookupError?: unknown }> {
   const notFound = { head: { ...SITE_PAGE_META.notFound, canonicalPath: null }, found: false };
   const plain = { title: SITE_NAME, description: SITE_PAGE_META.home.description };
   if (kind === 'unknown') return notFound;
@@ -81,17 +82,30 @@ async function pageHead(
   }
   const editionId = /^\/methodology\/editions\/([^/]+)$/.exec(pathname)?.[1];
   if (editionId && UUID.test(editionId)) {
-    const edition = await options.findPublishedEdition(editionId);
+    let edition: Awaited<ReturnType<WebAppOptions['findPublishedEdition']>>;
+    try {
+      edition = await options.findPublishedEdition(editionId);
+    } catch (lookupError) {
+      // The database is unreachable: serve the app (it shows its own error), unlisted
+      // for now, rather than an API error in place of the page.
+      return {
+        head: { ...SITE_PAGE_META.methodology, canonicalPath: null },
+        found: true,
+        lookupError,
+      };
+    }
     if (edition) {
       const meta = methodologyEditionMeta(edition);
+      // The stored id is lowercase; /editions/<UPPER-CASE> must not be a second canonical.
+      const canonicalPath = `/methodology/editions/${edition.id}`;
       return {
         head: {
           ...meta,
-          canonicalPath: pathname,
+          canonicalPath,
           breadcrumbs: [
             HOME_CRUMB,
             METHODOLOGY_CRUMB,
-            { name: `${edition.title}, edition ${String(edition.edition)}`, path: pathname },
+            { name: `${edition.title}, edition ${String(edition.edition)}`, path: canonicalPath },
           ],
         },
         found: true,
@@ -193,17 +207,38 @@ export function webAppRouter(distDir: string, options: WebAppOptions): Router {
   };
   router.use(precompressed);
 
-  router.use(
-    express.static(distDir, {
-      index: false,
-      setHeaders(res, filePath) {
-        res.setHeader(
-          'Cache-Control',
-          filePath.startsWith(assetsDir + path.sep) ? immutable : 'public, max-age=300',
-        );
-      },
-    }),
-  );
+  // The pre-rendered fragments are building blocks of pages, not pages: never served alone.
+  const serveStatic = express.static(distDir, {
+    index: false,
+    setHeaders(res, filePath) {
+      res.setHeader(
+        'Cache-Control',
+        filePath.startsWith(assetsDir + path.sep) ? immutable : 'public, max-age=300',
+      );
+    },
+  });
+  router.use((req, res, next) => {
+    if (req.path.startsWith('/prerendered/')) next();
+    else void serveStatic(req, res, next);
+  });
+
+  // A pre-rendered page's HTML depends only on configuration, so it is built and
+  // compressed once (the homepage is about 42 KB, about 8 KB compressed).
+  const built = new Map<string, { html: string; br: Buffer; gzip: Buffer }>();
+  const compressedPage = (pathname: string, html: string) => {
+    let page = built.get(pathname);
+    if (!page) {
+      page = {
+        html,
+        br: brotliCompressSync(html, {
+          params: { [constants.BROTLI_PARAM_QUALITY]: constants.BROTLI_MAX_QUALITY },
+        }),
+        gzip: gzipSync(html, { level: constants.Z_BEST_COMPRESSION }),
+      };
+      built.set(pathname, page);
+    }
+    return page;
+  };
 
   const spaFallback: RequestHandler = (req, res, next) => {
     const isRead = req.method === 'GET' || req.method === 'HEAD';
@@ -223,7 +258,8 @@ export function webAppRouter(distDir: string, options: WebAppOptions): Router {
     }
     const kind = classifySitePage(req.path);
     pageHead(req.path, kind, options)
-      .then(({ head, found }) => {
+      .then(({ head, found, lookupError }) => {
+        if (lookupError) req.log.warn({ err: lookupError }, 'Page head lookup failed');
         const page = found && kind === 'public' ? prerendered.get(req.path) : undefined;
         const headHtml = renderHead(
           page ? { ...head, extra: page.head } : head,
@@ -233,10 +269,26 @@ export function webAppRouter(distDir: string, options: WebAppOptions): Router {
         if (page) {
           html = html.replace(ROOT, () => `<div id="root" data-prerendered>${page.body}</div>`);
         }
-        if (!found || kind !== 'public') res.setHeader('X-Robots-Tag', 'noindex');
+        if (!found || kind !== 'public' || lookupError) res.setHeader('X-Robots-Tag', 'noindex');
         res.status(found ? 200 : 404);
         res.setHeader('Cache-Control', 'no-cache');
-        res.type('html').send(html);
+        res.type('html');
+        if (!page) {
+          res.send(html);
+          return;
+        }
+        const variants = compressedPage(req.path, html);
+        res.vary('Accept-Encoding');
+        const acceptEncoding = req.get('Accept-Encoding') ?? '';
+        if (accepts(acceptEncoding, 'br')) {
+          res.setHeader('Content-Encoding', 'br');
+          res.send(variants.br);
+        } else if (accepts(acceptEncoding, 'gzip')) {
+          res.setHeader('Content-Encoding', 'gzip');
+          res.send(variants.gzip);
+        } else {
+          res.send(variants.html);
+        }
       })
       .catch(next);
   };

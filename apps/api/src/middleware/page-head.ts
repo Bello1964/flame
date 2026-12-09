@@ -16,7 +16,23 @@ export interface PageHead extends SitePageMeta {
 
 /** Static files in apps/web/public, served at the site root. */
 const FAVICON_PATH = '/favicon.svg';
-const PREVIEW_IMAGE_PATH = '/og-image.jpg';
+const PREVIEW_IMAGE = {
+  path: '/og-image.jpg',
+  width: 1280,
+  height: 670,
+  alt: 'Gas flare stacks burning above a stand of oil palms under a pale evening sky',
+};
+/** Search results show about this many characters of a description. */
+const DESCRIPTION_LIMIT = 160;
+
+/** Shortens long text (e.g. an edition summary) on a word boundary, with an ellipsis. */
+export function clip(text: string, limit = DESCRIPTION_LIMIT): string {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  if (flat.length <= limit) return flat;
+  const cut = flat.slice(0, limit - 1);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > limit / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:.]+$/, '')}…`;
+}
 
 function escapeHtml(value: string): string {
   return value
@@ -39,21 +55,25 @@ function jsonLd(value: unknown): string {
  * so a copy of the site that is not the canonical one never claims to be.
  */
 export function renderHead(head: PageHead, publicOrigin: string | null): string {
+  const description = escapeHtml(clip(head.description));
   const tags = [
     `<title>${escapeHtml(head.title)}</title>`,
-    `<meta name="description" content="${escapeHtml(head.description)}" />`,
+    `<meta name="description" content="${description}" />`,
   ];
   if (publicOrigin && head.canonicalPath !== null) {
     const url = publicOrigin + head.canonicalPath;
-    const image = publicOrigin + PREVIEW_IMAGE_PATH;
+    const image = publicOrigin + PREVIEW_IMAGE.path;
     tags.push(
       `<link rel="canonical" href="${escapeHtml(url)}" />`,
       `<meta property="og:site_name" content="${SITE_NAME}" />`,
       `<meta property="og:type" content="website" />`,
       `<meta property="og:title" content="${escapeHtml(head.title)}" />`,
-      `<meta property="og:description" content="${escapeHtml(head.description)}" />`,
+      `<meta property="og:description" content="${description}" />`,
       `<meta property="og:url" content="${escapeHtml(url)}" />`,
       `<meta property="og:image" content="${escapeHtml(image)}" />`,
+      `<meta property="og:image:width" content="${String(PREVIEW_IMAGE.width)}" />`,
+      `<meta property="og:image:height" content="${String(PREVIEW_IMAGE.height)}" />`,
+      `<meta property="og:image:alt" content="${escapeHtml(PREVIEW_IMAGE.alt)}" />`,
       `<meta property="og:locale" content="en_GB" />`,
       `<meta name="twitter:card" content="summary_large_image" />`,
     );

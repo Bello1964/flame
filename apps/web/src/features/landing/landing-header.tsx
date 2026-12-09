@@ -15,6 +15,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { errorMessage } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
 import { useLogout, useSession } from '@/features/auth/session';
+import { useHydrated } from '@/lib/use-hydrated';
 import { WRAP } from './styles';
 
 const NAV = [
@@ -33,8 +34,10 @@ function AccountActions() {
   const session = useSession();
   const logout = useLogout();
   const navigate = useNavigate();
+  const hydrated = useHydrated();
 
-  if (session.isPending) {
+  // Until hydration ends, render what the pre-rendered page has: the pending state.
+  if (!hydrated || session.isPending) {
     return <Skeleton aria-label="Checking your session" className="h-9 w-28 bg-elevated" />;
   }
   const data = session.data;

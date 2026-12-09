@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RouteObject } from 'react-router';
-import { classifySitePage } from '@flame/shared';
+import { classifySitePage, SITE_PAGE_META } from '@flame/shared';
 import { routes } from './router';
 
 /** Every route path in the router, parameters filled in with a sample value. */
@@ -31,5 +31,11 @@ describe('server page list (classifySitePage)', () => {
     expect(classifySitePage('/account')).toBe('app');
     expect(classifySitePage('/apple')).toBe('unknown');
     expect(classifySitePage('/invite/a/b')).toBe('unknown');
+  });
+
+  it('keeps every page description short enough to show whole in search results', () => {
+    for (const [page, meta] of Object.entries(SITE_PAGE_META)) {
+      expect(meta.description.length, page).toBeLessThanOrEqual(160);
+    }
   });
 });

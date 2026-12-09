@@ -51,6 +51,8 @@ function precompress(): Plugin {
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), precompress()],
+  // Fixed at build time, so the pre-rendered homepage and the browser agree on it.
+  define: { __BUILD_YEAR__: JSON.stringify(String(new Date().getFullYear())) },
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),

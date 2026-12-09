@@ -2,13 +2,16 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
-import { ROOT, TITLE } from './web-app.js';
+import { ROOT, TITLE, webAppRouter } from './web-app.js';
 import { afterAll, describe, expect, it } from 'vitest';
+import express from 'express';
+import { pinoHttp } from 'pino-http';
 import request from 'supertest';
 import { SITE_PAGE_META } from '@flame/shared';
 import {
   approvedMethodology,
   createUser,
+  logger,
   makeApp,
   prisma,
   resetDatabase,
@@ -276,5 +279,66 @@ describe('page heads and the pre-rendered homepage', () => {
       expect(res.text, url).toContain('<title>Flame</title>');
       expect(res.text, url).not.toContain('rel="canonical"');
     }
+  });
+});
+
+describe('review fixes: serving pre-rendered pages', () => {
+  it('sends the pre-rendered homepage compressed to browsers that accept it', async () => {
+    const br = await request(app).get('/').set('Accept-Encoding', 'gzip, br');
+    expect(br.headers['content-encoding']).toBe('br');
+    expect(br.headers.vary).toMatch(/Accept-Encoding/);
+    expect(br.text).toContain('id="prerendered-home"');
+    const gz = await request(app).get('/').set('Accept-Encoding', 'gzip');
+    expect(gz.headers['content-encoding']).toBe('gzip');
+    expect(gz.text).toContain('id="prerendered-home"');
+    const plain = await request(app).get('/').set('Accept-Encoding', 'identity');
+    expect(plain.headers['content-encoding']).toBeUndefined();
+    expect(plain.text).toContain('id="prerendered-home"');
+  });
+
+  it('never serves the pre-rendered fragments as pages of their own', async () => {
+    for (const url of ['/prerendered/landing.html', '/prerendered/landing.head.html']) {
+      const res = await request(app).get(url);
+      expect(res.status, url).toBe(404);
+      expect(res.text, url).not.toContain('prerendered-home');
+    }
+  });
+
+  it('serves the app, unlisted, when the edition lookup fails', async () => {
+    const failing = express();
+    failing.use(pinoHttp({ logger }));
+    failing.use(
+      webAppRouter(dist, {
+        publicOrigin: 'https://flameops.app',
+        findPublishedEdition: () => Promise.reject(new Error('database unavailable')),
+      }),
+    );
+    const res = await request(failing).get(
+      '/methodology/editions/019a8f00-0000-7000-8000-000000000001',
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers['x-robots-tag']).toBe('noindex');
+    expect(res.text).toContain('<div id="root"');
+    expect(res.text).not.toContain('rel="canonical"');
+  });
+
+  it('gives an edition one canonical address, in lower case', async () => {
+    const id = '019a8f00-0000-7000-8000-00000000abcd';
+    const router = express();
+    router.use(pinoHttp({ logger }));
+    router.use(
+      webAppRouter(dist, {
+        publicOrigin: 'https://flameops.app',
+        findPublishedEdition: (asked) =>
+          Promise.resolve(
+            asked.toLowerCase() === id ? { id, title: 'T', edition: 1, summary: 'S' } : null,
+          ),
+      }),
+    );
+    const res = await request(router).get(`/methodology/editions/${id.toUpperCase()}`);
+    expect(res.status).toBe(200);
+    expect(res.text).toContain(
+      `<link rel="canonical" href="https://flameops.app/methodology/editions/${id}" />`,
+    );
   });
 });

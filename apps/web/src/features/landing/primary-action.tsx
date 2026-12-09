@@ -2,6 +2,7 @@ import { Link } from 'react-router';
 import { ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useSession } from '@/features/auth/session';
+import { useHydrated } from '@/lib/use-hydrated';
 
 /**
  * The landing page's main call to action, in Oxide: "Sign in" for visitors, or a way
@@ -10,8 +11,10 @@ import { useSession } from '@/features/auth/session';
  */
 export function PrimaryAction() {
   const session = useSession();
-  const first = session.data?.memberships[0];
-  const signedIn = Boolean(session.data);
+  // Until hydration ends, render what the pre-rendered page has: the signed-out action.
+  const data = useHydrated() ? session.data : undefined;
+  const first = data?.memberships[0];
+  const signedIn = Boolean(data);
 
   return (
     <Button

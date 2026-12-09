@@ -571,7 +571,7 @@ export function LandingFooter() {
           </p>
         </div>
         <p className="figure text-xs">
-          © {new Date().getFullYear()} {PRODUCT_NAME}
+          © {__BUILD_YEAR__} {PRODUCT_NAME}
         </p>
       </div>
     </footer>

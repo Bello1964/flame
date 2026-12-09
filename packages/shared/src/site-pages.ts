@@ -48,7 +48,7 @@ export const SITE_NAME = 'Flame';
 
 export interface SitePageMeta {
   title: string;
-  /** Shown under the title in search results and link previews; facts only. */
+  /** Shown under the title in search results and link previews; facts only, ≤ 160 characters. */
   description: string;
 }
 
@@ -60,12 +60,12 @@ export const SITE_PAGE_META = {
   home: {
     title: 'Flame: gas-flaring and venting emissions accounting',
     description:
-      'Flame records what each flare source burns or vents, standardises volumes to ISO 13443, calculates tCO2e from versioned, sourced factors, and keeps an append-only audit trail. Built for oil and gas operators in Nigeria and West Africa.',
+      'Flaring and venting emissions accounting for operators in Nigeria and West Africa: ISO 13443 volumes, sourced factors, tCO2e and an append-only audit trail.',
   },
   methodology: {
     title: 'Calculation methodology · Flame',
     description:
-      'Flame’s published calculation methodology: every formula, emission factor, global warming potential and unit conversion it uses, each with its source and edition.',
+      'Every formula, emission factor, global warming potential and unit conversion Flame uses to calculate tCO2e, each with its source and edition.',
   },
   docs: {
     title: 'API reference · Flame',

@@ -5612,7 +5612,8 @@ export const sharedSchemas: Record<string, Record<string, unknown>> = {
       },
       description: {
         type: 'string',
-        description: 'Shown under the title in search results and link previews; facts only.',
+        description:
+          'Shown under the title in search results and link previews; facts only, ≤ 160 characters.',
       },
     },
     required: ['title', 'description'],
