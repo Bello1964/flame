@@ -1,7 +1,119 @@
-import { readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import path from 'node:path';
 import express, { Router, type RequestHandler } from 'express';
-import { classifySitePage } from '@flame/shared';
+import {
+  classifySitePage,
+  methodologyEditionMeta,
+  SITE_NAME,
+  SITE_PAGE_META,
+  type SitePageKind,
+} from '@flame/shared';
+import { renderHead, type PageHead } from './page-head.js';
+
+export interface WebAppOptions {
+  /** Canonical origin for absolute addresses in the head; null outside production. */
+  publicOrigin: string | null;
+  /** A published methodology edition's title and summary, or null if there is none. */
+  findPublishedEdition: (
+    id: string,
+  ) => Promise<{ id: string; title: string; edition: number; summary: string } | null>;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** The loading screen inside #root in apps/web/index.html, replaced by a pre-rendered page. */
+export const ROOT = /<div id="root">\s*<!--boot-->[\s\S]*?<!--\/boot-->\s*<\/div>/;
+/** The template's placeholder title, replaced by the page's head. */
+export const TITLE = /<title>[^<]*<\/title>/;
+
+/** Pages built to HTML at build time (apps/web/scripts/prerender.js), by path. */
+function readPrerendered(distDir: string): Map<string, { body: string; head: string }> {
+  const pages = new Map<string, { body: string; head: string }>();
+  const dir = path.join(distDir, 'prerendered');
+  const body = path.join(dir, 'landing.html');
+  if (existsSync(body)) {
+    const head = path.join(dir, 'landing.head.html');
+    pages.set('/', {
+      body: readFileSync(body, 'utf8'),
+      head: existsSync(head) ? readFileSync(head, 'utf8') : '',
+    });
+  }
+  return pages;
+}
+
+const HOME_CRUMB = { name: SITE_NAME, path: '/' };
+const METHODOLOGY_CRUMB = { name: 'Methodology', path: '/methodology' };
+
+/** The head of a page, and its status (an unknown edition is a 404 like any other). */
+async function pageHead(
+  pathname: string,
+  kind: SitePageKind,
+  options: WebAppOptions,
+): Promise<{ head: PageHead; found: boolean; lookupError?: unknown }> {
+  const notFound = { head: { ...SITE_PAGE_META.notFound, canonicalPath: null }, found: false };
+  const plain = { title: SITE_NAME, description: SITE_PAGE_META.home.description };
+  if (kind === 'unknown') return notFound;
+  if (kind === 'app') return { head: { ...plain, canonicalPath: null }, found: true };
+  if (kind === 'unlisted') {
+    const meta = pathname === '/login' ? SITE_PAGE_META.login : plain;
+    return { head: { ...meta, canonicalPath: null }, found: true };
+  }
+  if (pathname === '/')
+    return { head: { ...SITE_PAGE_META.home, canonicalPath: '/' }, found: true };
+  if (pathname === '/methodology') {
+    return {
+      head: {
+        ...SITE_PAGE_META.methodology,
+        canonicalPath: pathname,
+        breadcrumbs: [HOME_CRUMB, METHODOLOGY_CRUMB],
+      },
+      found: true,
+    };
+  }
+  if (pathname === '/docs') {
+    return {
+      head: {
+        ...SITE_PAGE_META.docs,
+        canonicalPath: pathname,
+        breadcrumbs: [HOME_CRUMB, { name: 'API reference', path: pathname }],
+      },
+      found: true,
+    };
+  }
+  const editionId = /^\/methodology\/editions\/([^/]+)$/.exec(pathname)?.[1];
+  if (editionId && UUID.test(editionId)) {
+    let edition: Awaited<ReturnType<WebAppOptions['findPublishedEdition']>>;
+    try {
+      edition = await options.findPublishedEdition(editionId);
+    } catch (lookupError) {
+      // The database is unreachable: serve the app (it shows its own error), unlisted
+      // for now, rather than an API error in place of the page.
+      return {
+        head: { ...SITE_PAGE_META.methodology, canonicalPath: null },
+        found: true,
+        lookupError,
+      };
+    }
+    if (edition) {
+      const meta = methodologyEditionMeta(edition);
+      // The stored id is lowercase; /editions/<UPPER-CASE> must not be a second canonical.
+      const canonicalPath = `/methodology/editions/${edition.id}`;
+      return {
+        head: {
+          ...meta,
+          canonicalPath,
+          breadcrumbs: [
+            HOME_CRUMB,
+            METHODOLOGY_CRUMB,
+            { name: `${edition.title}, edition ${String(edition.edition)}`, path: canonicalPath },
+          ],
+        },
+        found: true,
+      };
+    }
+  }
+  return notFound;
+}
 
 /** Compressed copies the web build writes next to its files (apps/web/vite.config.ts). */
 const ENCODINGS = [
@@ -47,14 +159,22 @@ function accepts(acceptEncoding: string, encoding: string): boolean {
  *   accepts it gets that copy instead.
  * - Every other GET/HEAD outside /api/ gets index.html (client-side routes), never cached
  *   so a deploy is picked up on the next visit. Its status says whether the page exists:
- *   200 for a known route, 404 otherwise (the app still shows its not-found page). Pages
- *   that should stay out of search results (sign-in, one-time links, the signed-in app,
- *   not-found) carry X-Robots-Tag: noindex.
+ *   200 for a known route, 404 otherwise (the app still shows its not-found page; an
+ *   unknown or unpublished methodology edition is a 404 too). Pages that should stay out
+ *   of search results (sign-in, one-time links, the signed-in app, not-found) carry
+ *   X-Robots-Tag: noindex.
+ * - Each page gets its own head (title, description, canonical, link previews, structured
+ *   data: page-head.ts), and a page pre-rendered at build time (the homepage) is sent
+ *   with its HTML already inside #root, for the browser to hydrate.
  * - A trailing slash is removed with a permanent redirect, so each page has one address.
  */
-export function webAppRouter(distDir: string): Router {
+export function webAppRouter(distDir: string, options: WebAppOptions): Router {
   const router = Router();
-  const indexFile = path.join(distDir, 'index.html');
+  // Read once: a deploy restarts the process. Every page is this template with its own head.
+  const template = readFileSync(path.join(distDir, 'index.html'), 'utf8');
+  const prerendered = ROOT.test(template)
+    ? readPrerendered(distDir)
+    : new Map<string, { body: string; head: string }>();
   const assetsDir = path.join(distDir, 'assets');
   const compressed = findCompressedAssets(assetsDir);
   const immutable = 'public, max-age=31536000, immutable';
@@ -87,17 +207,38 @@ export function webAppRouter(distDir: string): Router {
   };
   router.use(precompressed);
 
-  router.use(
-    express.static(distDir, {
-      index: false,
-      setHeaders(res, filePath) {
-        res.setHeader(
-          'Cache-Control',
-          filePath.startsWith(assetsDir + path.sep) ? immutable : 'public, max-age=300',
-        );
-      },
-    }),
-  );
+  // The pre-rendered fragments are building blocks of pages, not pages: never served alone.
+  const serveStatic = express.static(distDir, {
+    index: false,
+    setHeaders(res, filePath) {
+      res.setHeader(
+        'Cache-Control',
+        filePath.startsWith(assetsDir + path.sep) ? immutable : 'public, max-age=300',
+      );
+    },
+  });
+  router.use((req, res, next) => {
+    if (req.path.startsWith('/prerendered/')) next();
+    else void serveStatic(req, res, next);
+  });
+
+  // A pre-rendered page's HTML depends only on configuration, so it is built and
+  // compressed once (the homepage is about 42 KB, about 8 KB compressed).
+  const built = new Map<string, { html: string; br: Buffer; gzip: Buffer }>();
+  const compressedPage = (pathname: string, html: string) => {
+    let page = built.get(pathname);
+    if (!page) {
+      page = {
+        html,
+        br: brotliCompressSync(html, {
+          params: { [constants.BROTLI_PARAM_QUALITY]: constants.BROTLI_MAX_QUALITY },
+        }),
+        gzip: gzipSync(html, { level: constants.Z_BEST_COMPRESSION }),
+      };
+      built.set(pathname, page);
+    }
+    return page;
+  };
 
   const spaFallback: RequestHandler = (req, res, next) => {
     const isRead = req.method === 'GET' || req.method === 'HEAD';
@@ -116,12 +257,40 @@ export function webAppRouter(distDir: string): Router {
       return;
     }
     const kind = classifySitePage(req.path);
-    if (kind !== 'public') res.setHeader('X-Robots-Tag', 'noindex');
-    res.status(kind === 'unknown' ? 404 : 200);
-    res.setHeader('Cache-Control', 'no-cache');
-    res.sendFile(indexFile, (err) => {
-      if (err) next(err);
-    });
+    pageHead(req.path, kind, options)
+      .then(({ head, found, lookupError }) => {
+        if (lookupError) req.log.warn({ err: lookupError }, 'Page head lookup failed');
+        const page = found && kind === 'public' ? prerendered.get(req.path) : undefined;
+        const headHtml = renderHead(
+          page ? { ...head, extra: page.head } : head,
+          options.publicOrigin,
+        );
+        let html = template.replace(TITLE, () => headHtml);
+        if (page) {
+          html = html.replace(ROOT, () => `<div id="root" data-prerendered>${page.body}</div>`);
+        }
+        if (!found || kind !== 'public' || lookupError) res.setHeader('X-Robots-Tag', 'noindex');
+        res.status(found ? 200 : 404);
+        res.setHeader('Cache-Control', 'no-cache');
+        res.type('html');
+        if (!page) {
+          res.send(html);
+          return;
+        }
+        const variants = compressedPage(req.path, html);
+        res.vary('Accept-Encoding');
+        const acceptEncoding = req.get('Accept-Encoding') ?? '';
+        if (accepts(acceptEncoding, 'br')) {
+          res.setHeader('Content-Encoding', 'br');
+          res.send(variants.br);
+        } else if (accepts(acceptEncoding, 'gzip')) {
+          res.setHeader('Content-Encoding', 'gzip');
+          res.send(variants.gzip);
+        } else {
+          res.send(variants.html);
+        }
+      })
+      .catch(next);
   };
   router.use(spaFallback);
   return router;

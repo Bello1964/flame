@@ -1,3 +1,5 @@
+import { SITE_PAGE_META } from '@flame/shared';
+import { useDocumentTitle } from '@/lib/document-title';
 import { lazy, Suspense, useEffect } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
 import { BrandLockup } from '@/components/brand';
@@ -14,6 +16,7 @@ const LoginForm = lazy(async () => ({
 }));
 
 export function LoginPage() {
+  useDocumentTitle(SITE_PAGE_META.login.title);
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const session = useSession();

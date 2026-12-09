@@ -35,6 +35,11 @@ export default tseslint.config(
     languageOptions: { globals: globals.node },
   },
   {
+    // Build scripts run in Node.
+    files: ['apps/web/scripts/**/*.js'],
+    languageOptions: { globals: globals.node },
+  },
+  {
     files: ['apps/web/**/*.{ts,tsx}'],
     languageOptions: { globals: globals.browser },
     extends: [reactHooks.configs.flat['recommended-latest'], reactRefresh.configs.vite],

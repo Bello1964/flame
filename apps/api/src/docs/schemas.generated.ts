@@ -5604,6 +5604,21 @@ export const sharedSchemas: Record<string, Record<string, unknown>> = {
     type: 'string',
     enum: ['app', 'public', 'unknown', 'unlisted'],
   },
+  SitePageMeta: {
+    type: 'object',
+    properties: {
+      title: {
+        type: 'string',
+      },
+      description: {
+        type: 'string',
+        description:
+          'Shown under the title in search results and link previews; facts only, ≤ 160 characters.',
+      },
+    },
+    required: ['title', 'description'],
+    additionalProperties: false,
+  },
   TemperatureUnit: {
     type: 'string',
     enum: ['CELSIUS', 'FAHRENHEIT', 'KELVIN'],
