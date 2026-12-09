@@ -149,6 +149,12 @@ export interface NuprcQuarterlyReportDto {
   unplaced: UnplacedRecordDto[];
   /** Template items Flame does not record (e.g. combustion, fugitives, intensity). */
   notRecorded: string[];
+  /**
+   * NUPRC formats or standards this report cannot follow because they are not currently
+   * available to Flame (e.g. an unpublished template). Absent in reports issued before
+   * 2026-12-09.
+   */
+  notAvailable?: string[];
   notes: string[];
 }
 
@@ -204,6 +210,12 @@ export interface NuprcMonthlyLogDto {
   coverage: NuprcCoverageDto;
   unplaced: UnplacedRecordDto[];
   notRecorded: string[];
+  /**
+   * NUPRC formats or standards this report cannot follow because they are not currently
+   * available to Flame (e.g. an unpublished template). Absent in reports issued before
+   * 2026-12-09.
+   */
+  notAvailable?: string[];
   notes: string[];
 }
 

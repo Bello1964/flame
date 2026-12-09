@@ -4452,6 +4452,14 @@ export const sharedSchemas: Record<string, Record<string, unknown>> = {
           type: 'string',
         },
       },
+      notAvailable: {
+        type: 'array',
+        items: {
+          type: 'string',
+        },
+        description:
+          'NUPRC formats or standards this report cannot follow because they are not currently available to Flame (e.g. an unpublished template). Absent in reports issued before 2026-12-09.',
+      },
       notes: {
         type: 'array',
         items: {
@@ -4742,6 +4750,14 @@ export const sharedSchemas: Record<string, Record<string, unknown>> = {
         },
         description:
           'Template items Flame does not record (e.g. combustion, fugitives, intensity).',
+      },
+      notAvailable: {
+        type: 'array',
+        items: {
+          type: 'string',
+        },
+        description:
+          'NUPRC formats or standards this report cannot follow because they are not currently available to Flame (e.g. an unpublished template). Absent in reports issued before 2026-12-09.',
       },
       notes: {
         type: 'array',

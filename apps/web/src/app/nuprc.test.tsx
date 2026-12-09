@@ -71,6 +71,7 @@ const quarterly: NuprcQuarterlyReportDto = {
   coverage,
   unplaced: [],
   notRecorded: ['Combustion (stationary and mobile)'],
+  notAvailable: ['Appendix C in NUPRC’s Excel format: not currently available.'],
   notes: ['Approved data only.'],
 };
 
@@ -151,6 +152,8 @@ describe('NUPRC reports page', () => {
     expect(screen.getByRole('cell', { name: 'Flare Point (Elevated)' })).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: '1326' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Appendix C (CSV)' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Not currently available' })).toBeInTheDocument();
+    expect(screen.getByText(/Excel format: not currently available/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Issue this report/ })).toBeEnabled();
     expect(screen.getByText(/Nothing issued yet/)).toBeInTheDocument();
   });
@@ -167,6 +170,8 @@ describe('NUPRC reports page', () => {
     renderApp(`/o/${ORG_A}/reports/nuprc?report=monthly&period=2026-10`);
     expect(await screen.findByText(/No approved flaring or venting records/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Issue this report/ })).toBeNull();
+    // A report without notAvailable (as issued before the field existed) shows no such section.
+    expect(screen.queryByRole('heading', { name: 'Not currently available' })).toBeNull();
   });
 
   it('issues with the period and kind, then opens the issued report', async () => {

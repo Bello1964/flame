@@ -362,6 +362,7 @@ Decisions confirmed with the product owner on 2026-11-17 and 2026-11-20. Code: `
   - Quarterly parts: `appendix-c` (NUPRC's exact header, to paste into NUPRC's Excel template), `appendix-a` and `gas-totals`.
   - Monthly parts: `entries` and `totals`.
   - Files are UTF-8 with a BOM, formula-safe, and every download is audited (`report.exported`). There is no Excel output for now (decision 2026-11-20).
+  - **Not currently available** (product owner, 2026-12-09): NUPRC's Excel template (_GHG Inventory Summary Template.xlsx_, not publicly accessible) and the _Metering and Data Collection Standards_ (unpublished). Each report returns them in `notAvailable`, and the reports page lists them under "Not currently available". Reports issued before that date have no `notAvailable` field.
 - **Issued reports** (`issued_reports`).
   - With `report:issue` (Owner, Approver), a report for a period that has ended (by the Nigerian calendar date, Africa/Lagos; rule confirmed 2026-11-20) can be issued as a frozen snapshot of the full report. Its status is `AWAITING_APPROVAL`.
   - A different Owner or Approver approves it or rejects it with a comment. Separation of duties is enforced in the service and by a CHECK constraint.

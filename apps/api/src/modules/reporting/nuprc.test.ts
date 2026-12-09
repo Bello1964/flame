@@ -232,6 +232,9 @@ describe('NUPRC quarterly GHG inventory', () => {
       uncertainty: 'Not quantified in Flame',
     });
     expect(r.notRecorded.join(' ')).toContain('Combustion');
+    expect(r.notAvailable?.join(' ')).toContain('Excel format');
+    expect(r.notAvailable?.join(' ')).toContain('not currently available');
+    expect(r.source.note).not.toContain('Excel');
     expect(r.editions).toHaveLength(1);
   });
 
@@ -287,6 +290,8 @@ describe('NUPRC monthly flare and vent log', () => {
     ]);
     expect(log.notes.join(' ')).toContain('no start time');
     expect(log.notRecorded.join(' ')).toContain('regulation 21');
+    expect(log.notAvailable?.join(' ')).toContain('Metering and Data Collection Standards');
+    expect(log.notAvailable?.join(' ')).toContain('not currently available');
 
     const csv = await w.viewer.agent.get(
       `${base(w.org)}/reports/nuprc/monthly.csv?period=2026-07&part=totals`,

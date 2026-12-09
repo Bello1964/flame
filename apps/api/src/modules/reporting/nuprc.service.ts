@@ -40,7 +40,7 @@ export const QUARTERLY_SOURCE: NuprcSourceDto = {
     'Guidance Template for Greenhouse Gas (GHG) Emissions Inventory Reporting in Upstream Oil and Gas Operations (2026)',
   issuer: NUPRC,
   url: 'https://www.nuprc.gov.ng/upload/nuprc_laws/Guidance_Template_for_Methane_and_GHG_Emissions_Inventory_Reporting_1781449714369.pdf',
-  note: 'Appendix C follows the published column headings in order (submitted in NUPRC’s Excel template). Flame produces the data parts from approved records and approved calculations; the narrative sections are the operator’s. This report does not claim regulatory compliance or independent verification.',
+  note: 'Appendix C follows the published column headings in order. Flame produces the data parts from approved records and approved calculations; the narrative sections are the operator’s. This report does not claim regulatory compliance or independent verification.',
 };
 
 export const MONTHLY_SOURCE: NuprcSourceDto = {
@@ -48,7 +48,7 @@ export const MONTHLY_SOURCE: NuprcSourceDto = {
     'Gas Flaring, Venting and Methane Emissions (Prevention of Waste and Pollution) Regulations, 2023 — regulation 20',
   issuer: NUPRC,
   url: 'https://www.nuprc.gov.ng/upload/nuprc_laws/Gas_Flaring_Venting_and_Methane_Reg_2023_cd4e70a88c3295914a6466e9.pdf',
-  note: 'Entries hold the items regulation 20(4) names (date, time, duration, rates, volumes, gas source or type), with monthly flare and vent totals (regulation 20(2)). The log format of NUPRC’s Metering and Data Collection Standards (regulation 20(7)) is not published and is not claimed. Logs are due within 21 days after the month ends (regulation 20(1)). This log does not claim regulatory compliance.',
+  note: 'Entries hold the items regulation 20(4) names (date, time, duration, rates, volumes, gas source or type), with monthly flare and vent totals (regulation 20(2)). Logs are due within 21 days after the month ends (regulation 20(1)). This log does not claim regulatory compliance.',
 };
 
 const FLARING: readonly ActivityType[] = [
@@ -105,6 +105,15 @@ const QUARTERLY_NOT_RECORDED = [
 
 const MONTHLY_NOT_RECORDED = [
   'Monthly report of natural gas produced, utilised and disposed of (regulation 21): gas produced, gas-oil ratio, own use, offtake deliveries and the associated gas utilisation factor are not recorded in Flame',
+];
+
+/** NUPRC formats Flame cannot follow because they are not currently available to it. */
+const QUARTERLY_NOT_AVAILABLE = [
+  'Appendix C in NUPRC’s Excel format (GHG Inventory Summary Template .xlsx): not currently available. The template is not publicly accessible, so Flame provides Appendix C as CSV with the published column headings, in order.',
+];
+
+const MONTHLY_NOT_AVAILABLE = [
+  'Log format of NUPRC’s Metering and Data Collection Standards: not currently available. The Standards are not published, so Flame lists the items the Regulations name for each log entry and does not claim the Standards’ format.',
 ];
 
 type Row = Awaited<ReturnType<NuprcService['rows']>>[number];
@@ -596,6 +605,7 @@ export class NuprcService {
       coverage,
       unplaced,
       notRecorded: QUARTERLY_NOT_RECORDED,
+      notAvailable: QUARTERLY_NOT_AVAILABLE,
       notes,
     };
   }
@@ -725,6 +735,7 @@ export class NuprcService {
       coverage,
       unplaced,
       notRecorded: MONTHLY_NOT_RECORDED,
+      notAvailable: MONTHLY_NOT_AVAILABLE,
       notes,
     };
   }
