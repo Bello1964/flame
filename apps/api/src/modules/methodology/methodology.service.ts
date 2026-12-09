@@ -127,6 +127,14 @@ export class MethodologyService {
     return editions.map(summary);
   }
 
+  /** A published edition's summary, or null: the page head for /methodology/editions/:id. */
+  async findPublishedSummary(id: string): Promise<MethodologyEditionSummaryDto | null> {
+    const e = await this.prisma.methodologyEdition.findFirst({
+      where: { id, status: { in: [...PUBLISHED] } },
+    });
+    return e ? summary(e) : null;
+  }
+
   async getPublished(id: string): Promise<MethodologyEditionDto> {
     const e = await this.prisma.methodologyEdition.findFirst({
       where: { id, status: { in: [...PUBLISHED] } },

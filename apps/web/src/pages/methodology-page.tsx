@@ -10,6 +10,8 @@ import { useCurrentSession } from '@/features/auth/require-auth';
 import { EditionView } from '@/features/methodology/edition-view';
 import { usePublishedEdition, usePublishedEditions } from '@/features/methodology/api';
 import { EDITION_STATUS_LABELS } from '@/features/calculations/labels';
+import { methodologyEditionMeta, SITE_PAGE_META } from '@flame/shared';
+import { useDocumentTitle } from '@/lib/document-title';
 
 /** Public frame for the methodology: readable without signing in. */
 export function PublicShell({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
@@ -89,6 +91,9 @@ export function MethodologyPage() {
   const current = editions.data?.find((e) => e.status === 'APPROVED');
   const edition = usePublishedEdition(editionId);
   useScrollToHash(edition.isSuccess);
+  useDocumentTitle(
+    edition.data ? methodologyEditionMeta(edition.data).title : SITE_PAGE_META.methodology.title,
+  );
 
   if (!editionId) {
     if (editions.isPending) {

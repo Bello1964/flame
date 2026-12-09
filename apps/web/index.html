@@ -7,12 +7,10 @@
     <!-- Invitation and password reset pages carry a secret token in their URL: never send
          it on as a Referer, to the API or to any other site. -->
     <meta name="referrer" content="no-referrer" />
+    <!-- In production the API replaces this title with the page's own title, description,
+         canonical link, link-preview tags and structured data (apps/api/src/middleware/page-head.ts). -->
     <title>Flame</title>
-    <link
-      rel="icon"
-      type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23171d1c'/%3E%3Cpath d='M16 14v13M12 27h8' stroke='%23f2efe8' stroke-width='2.4'/%3E%3Cpath d='M16 3.5c-3.3 4-5.9 7-5.9 10.4a5.9 5.9 0 0 0 11.8 0c0-3.4-2.6-6.4-5.9-10.4z' fill='%23d9826b'/%3E%3Ccircle cx='16' cy='14.4' r='2.4' fill='%23d5a84f'/%3E%3C/svg%3E"
-    />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <style>
       /*
        * Shown from the first byte until the app's code has loaded and React replaces it,
@@ -48,11 +46,15 @@
     </style>
   </head>
   <body>
+    <!-- Between the boot markers: the loading screen, or, for pre-rendered pages, the page
+         itself, filled in by the API (apps/api/src/middleware/web-app.ts). -->
     <div id="root">
+      <!--boot-->
       <div class="boot" role="status">
         <strong>Flame</strong>
         <span>Loading…</span>
       </div>
+      <!--/boot-->
     </div>
     <noscript>
       <p class="boot">Flame needs JavaScript. Enable it in your browser to continue.</p>

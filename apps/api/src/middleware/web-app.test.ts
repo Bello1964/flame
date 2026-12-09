@@ -1,14 +1,39 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
+import { ROOT, TITLE } from './web-app.js';
 import { afterAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { makeApp } from '../test/context.js';
+import { SITE_PAGE_META } from '@flame/shared';
+import {
+  approvedMethodology,
+  createUser,
+  makeApp,
+  prisma,
+  resetDatabase,
+  seedMethodology,
+  testConfig,
+} from '../test/context.js';
 
 const dist = mkdtempSync(path.join(tmpdir(), 'flame-web-'));
 mkdirSync(path.join(dist, 'assets'));
-writeFileSync(path.join(dist, 'index.html'), '<!doctype html><title>Flame</title>');
+// The parts of apps/web/index.html the server fills in: the title, and #root's boot markers.
+const SHELL = '<div class="boot">Loading</div>';
+writeFileSync(
+  path.join(dist, 'index.html'),
+  `<!doctype html><html><head><title>Flame</title></head><body><div id="root"><!--boot-->${SHELL}<!--/boot--></div></body></html>`,
+);
+// A pre-rendered homepage, as apps/web/scripts/prerender.js writes it.
+mkdirSync(path.join(dist, 'prerendered'));
+writeFileSync(
+  path.join(dist, 'prerendered', 'landing.html'),
+  '<main id="prerendered-home">Hi</main>',
+);
+writeFileSync(
+  path.join(dist, 'prerendered', 'landing.head.html'),
+  '<link rel="preload" as="image" href="/assets/hero.webp"/>',
+);
 writeFileSync(path.join(dist, 'assets', 'index-abc123.js'), 'console.info(1);');
 writeFileSync(path.join(dist, 'favicon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
 // A build file with compressed copies, as apps/web/vite.config.ts writes them.
@@ -29,12 +54,12 @@ describe('serving the web app from the API origin', () => {
       expect(res.status, url).toBe(200);
       expect(res.headers['content-type']).toMatch(/text\/html/);
       expect(res.headers['cache-control']).toBe('no-cache');
-      expect(res.text).toContain('<title>Flame</title>');
+      expect(res.text).toContain('<div id="root"');
     }
   });
 
   it('lets search engines list public pages and keeps the rest out', async () => {
-    for (const url of ['/', '/methodology', '/methodology/editions/abc', '/docs']) {
+    for (const url of ['/', '/methodology', '/docs']) {
       const res = await request(app).get(url);
       expect(res.status, url).toBe(200);
       expect(res.headers['x-robots-tag'], url).toBeUndefined();
@@ -61,7 +86,8 @@ describe('serving the web app from the API origin', () => {
       const res = await request(app).get(url);
       expect(res.status, url).toBe(404);
       expect(res.headers['x-robots-tag'], url).toBe('noindex');
-      expect(res.text).toContain('<title>Flame</title>');
+      expect(res.text).toContain('<title>Page not found · Flame</title>');
+      expect(res.text).toContain(SHELL);
     }
   });
 
@@ -113,7 +139,7 @@ describe('serving the web app from the API origin', () => {
   it('answers a missing build file with 404, not the HTML page', async () => {
     const res = await request(app).get('/assets/missing-999.js');
     expect(res.status).toBe(404);
-    expect(res.text).not.toContain('<title>Flame</title>');
+    expect(res.text).not.toContain('<div id="root"');
   });
 
   it('leaves the API alone: unknown API routes still get the JSON 404', async () => {
@@ -139,5 +165,116 @@ describe('serving the web app from the API origin', () => {
   it('is not served when no build directory is given', async () => {
     const res = await request(makeApp()).get('/sign-in');
     expect(res.status).toBe(404);
+  });
+});
+
+describe('page heads and the pre-rendered homepage', () => {
+  it('finds its placeholders in the real apps/web/index.html', () => {
+    const html = readFileSync(new URL('../../../web/index.html', import.meta.url), 'utf8');
+    expect(html).toMatch(ROOT);
+    expect(html).toMatch(TITLE);
+  });
+
+  const ORIGIN = 'https://flameops.app';
+  const canonical = makeApp({
+    webAppDir: dist,
+    config: { ...testConfig, webOrigin: ORIGIN, publicOrigin: ORIGIN, trustProxy: 1 },
+  });
+  const get = (url: string) =>
+    request(canonical)
+      .get(url)
+      .set('X-Forwarded-Host', 'flameops.app')
+      .set('X-Forwarded-Proto', 'https');
+  const jsonLd = (html: string): { '@type': string; [k: string]: unknown }[] =>
+    [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/g)].map(
+      (m) => JSON.parse(m[1] ?? '') as { '@type': string },
+    );
+
+  it('sends the homepage pre-rendered, for the browser to hydrate', async () => {
+    const res = await request(app).get('/');
+    expect(res.text).toContain('<div id="root" data-prerendered><main id="prerendered-home">');
+    expect(res.text).not.toContain(SHELL);
+    expect(res.text).toContain('<link rel="preload" as="image" href="/assets/hero.webp"/>');
+    expect(res.text).toContain(`<title>${SITE_PAGE_META.home.title}</title>`);
+    expect(res.text).toContain(
+      `<meta name="description" content="${SITE_PAGE_META.home.description}" />`,
+    );
+  });
+
+  it('keeps the loading screen on pages that are not pre-rendered', async () => {
+    const res = await request(app).get('/login');
+    expect(res.text).toContain(SHELL);
+    expect(res.text).not.toContain('data-prerendered');
+    expect(res.text).toContain('<title>Sign in · Flame</title>');
+  });
+
+  it('writes no absolute addresses without a public origin', async () => {
+    const res = await request(app).get('/');
+    expect(res.text).not.toContain('rel="canonical"');
+    expect(res.text).not.toContain('og:url');
+    expect(jsonLd(res.text)).toEqual([]);
+  });
+
+  it('gives the homepage a canonical link, link-preview tags and site structured data', async () => {
+    const res = await get('/');
+    expect(res.text).toContain('<link rel="canonical" href="https://flameops.app/" />');
+    expect(res.text).toContain('<meta property="og:url" content="https://flameops.app/" />');
+    expect(res.text).toContain(
+      '<meta property="og:image" content="https://flameops.app/og-image.jpg" />',
+    );
+    expect(res.text).toContain('<meta name="twitter:card" content="summary_large_image" />');
+    expect(jsonLd(res.text).map((d) => d['@type'])).toEqual(['WebSite', 'Organization']);
+  });
+
+  it('gives the methodology and API pages their own title and a breadcrumb trail', async () => {
+    const res = await get('/methodology');
+    expect(res.text).toContain('<title>Calculation methodology · Flame</title>');
+    expect(res.text).toContain('<link rel="canonical" href="https://flameops.app/methodology" />');
+    const [crumbs] = jsonLd(res.text);
+    expect(crumbs?.['@type']).toBe('BreadcrumbList');
+    expect(crumbs?.itemListElement).toEqual([
+      { '@type': 'ListItem', position: 1, name: 'Flame', item: 'https://flameops.app/' },
+      {
+        '@type': 'ListItem',
+        position: 2,
+        name: 'Methodology',
+        item: 'https://flameops.app/methodology',
+      },
+    ]);
+    expect((await get('/docs')).text).toContain('<title>API reference · Flame</title>');
+  });
+
+  it('names a published edition in its head, and answers any other edition with 404', async () => {
+    await resetDatabase();
+    const admin = await createUser('admin@example.com', { isPlatformAdmin: true });
+    const id = await approvedMethodology(admin.id);
+    const edition = await prisma.methodologyEdition.findUniqueOrThrow({ where: { id } });
+
+    const res = await get(`/methodology/editions/${id}`);
+    expect(res.status).toBe(200);
+    expect(res.headers['x-robots-tag']).toBeUndefined();
+    expect(res.text).toContain(`<title>${edition.title}, edition 1 · Flame</title>`);
+    expect(res.text).toContain(`href="https://flameops.app/methodology/editions/${id}"`);
+
+    await resetDatabase();
+    const draft = await seedMethodology();
+    for (const url of [
+      `/methodology/editions/${draft}`,
+      '/methodology/editions/019a8f00-0000-7000-8000-0000000000ff',
+      '/methodology/editions/not-a-uuid',
+    ]) {
+      const missing = await get(url);
+      expect(missing.status, url).toBe(404);
+      expect(missing.headers['x-robots-tag'], url).toBe('noindex');
+      expect(missing.text, url).not.toContain('rel="canonical"');
+    }
+  });
+
+  it('gives the signed-in app and one-time links no canonical address', async () => {
+    for (const url of ['/o/x/facilities', '/reset-password/t']) {
+      const res = await get(url);
+      expect(res.text, url).toContain('<title>Flame</title>');
+      expect(res.text, url).not.toContain('rel="canonical"');
+    }
   });
 });

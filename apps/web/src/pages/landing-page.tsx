@@ -13,7 +13,8 @@ import {
   Trace,
   Workflow,
 } from '@/features/landing/sections';
-import { PRODUCT_NAME } from '@/lib/brand';
+import { SITE_PAGE_META } from '@flame/shared';
+import { useDocumentTitle } from '@/lib/document-title';
 
 /**
  * The public homepage: FLAME's expressive register (dark Basalt, Instrument Serif,
@@ -23,12 +24,7 @@ import { PRODUCT_NAME } from '@/lib/brand';
 export function LandingPage() {
   // While a visitor reads, fetch the app's pages so signing in lands instantly.
   useEffect(preloadAllPagesWhenIdle, []);
-  useEffect(() => {
-    document.title = `${PRODUCT_NAME}: gas-flaring emissions accounting`;
-    return () => {
-      document.title = PRODUCT_NAME;
-    };
-  }, []);
+  useDocumentTitle(SITE_PAGE_META.home.title);
 
   return (
     <div className="relative min-h-dvh bg-basalt">

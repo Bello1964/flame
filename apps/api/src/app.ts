@@ -152,7 +152,14 @@ export function createApp({
   );
 
   // The web app's files and client-side routes, before session handling: they need none.
-  if (webAppDir) app.use(webAppRouter(webAppDir));
+  if (webAppDir) {
+    app.use(
+      webAppRouter(webAppDir, {
+        publicOrigin: config.publicOrigin,
+        findPublishedEdition: (id) => methodology.findPublishedSummary(id),
+      }),
+    );
+  }
 
   // Everything below may use the session.
   app.use(authenticate(sessions, config.session.cookieName));

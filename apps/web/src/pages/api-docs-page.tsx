@@ -1,3 +1,5 @@
+import { SITE_PAGE_META } from '@flame/shared';
+import { useDocumentTitle } from '@/lib/document-title';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { BrandLockup } from '@/components/brand';
@@ -85,6 +87,7 @@ function injectSwaggerUi(): Promise<SwaggerUiBundle> {
  * (GET /api/v1/openapi.json). Read-only: requests cannot be sent from this page.
  */
 export function ApiDocsPage() {
+  useDocumentTitle(SITE_PAGE_META.docs.title);
   const container = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [attempt, setAttempt] = useState(0);

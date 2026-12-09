@@ -1,5 +1,5 @@
 import { StrictMode } from 'react';
-import { createRoot } from 'react-dom/client';
+import { createRoot, hydrateRoot } from 'react-dom/client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider } from 'react-router';
 import { router } from './app/router';
@@ -25,11 +25,16 @@ if (!rootElement) {
   throw new Error('Root element #root not found');
 }
 
-createRoot(rootElement).render(
+const app = (
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
       <Toaster />
     </QueryClientProvider>
-  </StrictMode>,
+  </StrictMode>
 );
+
+// Pre-rendered pages (the API marks them) are hydrated: React takes over the HTML that is
+// already on screen instead of drawing the page again (src/entry-server.tsx).
+if (rootElement.hasAttribute('data-prerendered')) hydrateRoot(rootElement, app);
+else createRoot(rootElement).render(app);
