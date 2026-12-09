@@ -339,7 +339,8 @@ Decisions confirmed with the product owner on 2026-11-17 and 2026-11-20. Code: `
 
 - **Sources.**
   - The quarterly inventory follows NUPRC's _Guidance Template for GHG Emissions Inventory Reporting in Upstream Oil and Gas Operations_ (2026), which the product owner confirmed. Appendix C uses its 20 column headings in order.
-  - The monthly log follows regulation 20 of the _Gas Flaring, Venting and Methane Emissions (Prevention of Waste and Pollution) Regulations, 2023_. Its exact layout belongs to NUPRC's _Metering and Data Collection Standards_, which are not published, so the log carries the items regulation 20(4) names and says so.
+  - The monthly log follows regulation 15 of the _Gas Flaring, Venting and Methane Emissions (Prevention of Waste and Pollution) Regulations, 2023_ (S.I. No. 47 of 2023, Official Gazette No. 125, Vol. 110, 12 July 2023). Its exact layout belongs to NUPRC's _Metering and Data Collection Standards_, which are not published, so the log carries the items regulation 15(4) names and says so.
+  - **Numbering (corrected 2026-12-09):** Flame first cited regulation 20 (log) and 21 (production data) from the pre-gazette text on nuprc.gov.ng ("S.I. No. 00 of 2023"). The gazetted S.I. 47 has the same wording as regulations 15 and 18. Methodology edition 1, approved and frozen, still links the pre-gazette PDF; edition 2 must link the gazetted text.
   - Flame produces the data parts only. Reports never claim regulatory compliance or verification.
 - **Data.**
   - Only approved activity records wholly inside the period (§8.2 placement), with their approved calculations, are counted.

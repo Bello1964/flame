@@ -380,7 +380,7 @@ export function Reporting() {
             <h3 className="mt-4 text-xl font-semibold">The regulator’s own layouts</h3>
             <p className="mt-3 leading-relaxed text-muted-foreground">
               The quarterly GHG inventory (Appendix C, as CSV) and the monthly flare and vent log
-              following Regulation 20. Issue a frozen snapshot, have a different Owner or Approver
+              following Regulation 15. Issue a frozen snapshot, have a different Owner or Approver
               approve it, and record when and how you submitted it.
             </p>
           </Reveal>

@@ -266,7 +266,7 @@ describe('NUPRC quarterly GHG inventory', () => {
 });
 
 describe('NUPRC monthly flare and vent log', () => {
-  it('lists regulation 20(4) items with monthly totals', async () => {
+  it('lists regulation 15(4) items with monthly totals', async () => {
     await approvedRecord('2026-07-10', { startTime: '06:30', gasSource: 'sour inlet gas' });
     await approvedRecord('2026-07-11');
     await approvedRecord('2026-07-12', { activityType: 'VENTING' });
@@ -289,7 +289,9 @@ describe('NUPRC monthly flare and vent log', () => {
       expect.objectContaining({ flareSourceCode: 'S-1', flaredMmscf: '40', ventedMmscf: '20' }),
     ]);
     expect(log.notes.join(' ')).toContain('no start time');
-    expect(log.notRecorded.join(' ')).toContain('regulation 21');
+    expect(log.notRecorded.join(' ')).toContain('regulation 18');
+    expect(log.source.title).toContain('regulation 15');
+    expect(log.source.title).toContain('S.I. No. 47 of 2023');
     expect(log.notAvailable?.join(' ')).toContain('Metering and Data Collection Standards');
     expect(log.notAvailable?.join(' ')).toContain('not currently available');
 
