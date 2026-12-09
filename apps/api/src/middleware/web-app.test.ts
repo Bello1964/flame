@@ -24,7 +24,7 @@ const app = makeApp({ webAppDir: dist });
 
 describe('serving the web app from the API origin', () => {
   it('serves index.html for the root and for client-side routes, uncached', async () => {
-    for (const url of ['/', '/login', '/app/o/x/facilities?tab=assets']) {
+    for (const url of ['/', '/login', '/o/x/facilities?tab=assets']) {
       const res = await request(app).get(url);
       expect(res.status, url).toBe(200);
       expect(res.headers['content-type']).toMatch(/text\/html/);
@@ -39,7 +39,17 @@ describe('serving the web app from the API origin', () => {
       expect(res.status, url).toBe(200);
       expect(res.headers['x-robots-tag'], url).toBeUndefined();
     }
-    for (const url of ['/login', '/forgot-password', '/invite/t', '/reset-password/t', '/app']) {
+    for (const url of [
+      '/login',
+      '/forgot-password',
+      '/invite/t',
+      '/reset-password/t',
+      '/app',
+      '/o/x/reports/nuprc',
+      '/admin/methodology/e1',
+      '/admin/organisations',
+      '/account',
+    ]) {
       const res = await request(app).get(url);
       expect(res.status, url).toBe(200);
       expect(res.headers['x-robots-tag'], url).toBe('noindex');
@@ -47,7 +57,7 @@ describe('serving the web app from the API origin', () => {
   });
 
   it('answers an unknown page with 404 and the app, which shows its not-found page', async () => {
-    for (const url of ['/pricing', '/sign-in', '/methodology/editions', '/dev/mailbox']) {
+    for (const url of ['/pricing', '/sign-in', '/app/o/x', '/admin', '/dev/mailbox']) {
       const res = await request(app).get(url);
       expect(res.status, url).toBe(404);
       expect(res.headers['x-robots-tag'], url).toBe('noindex');
@@ -62,6 +72,9 @@ describe('serving the web app from the API origin', () => {
     const slashes = await request(app).get('//evil.example//');
     expect(slashes.status).toBe(301);
     expect(slashes.headers.location).toBe('/evil.example');
+    const backslash = await request(app).get('/\\evil.example/');
+    expect(backslash.status).toBe(301);
+    expect(backslash.headers.location).toBe('/evil.example');
   });
 
   it('serves the Brotli or gzip copy of a build file to browsers that accept it', async () => {

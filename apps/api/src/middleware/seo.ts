@@ -10,7 +10,9 @@ import { Router, type RequestHandler } from 'express';
  * plain HTTP) to the same path on the canonical origin with a permanent redirect.
  * Other methods pass through: a redirected POST would lose its body, and the CSRF Origin
  * check already rejects state changes from any other origin. The host and scheme come from
- * Express, so behind Heroku's router TRUST_PROXY must be 1 for X-Forwarded-Proto to count.
+ * Express, so behind Heroku's router TRUST_PROXY must be 1 for X-Forwarded-Proto to count
+ * (env.ts refuses an https PUBLIC_ORIGIN in production without it: every request would
+ * otherwise look like plain HTTP and redirect to itself).
  */
 export function canonicalHost(publicOrigin: string): RequestHandler {
   const target = new URL(publicOrigin);
@@ -24,41 +26,10 @@ export function canonicalHost(publicOrigin: string): RequestHandler {
       next();
       return;
     }
-    res.redirect(301, publicOrigin + req.originalUrl);
+    // Only origin-form request targets ("/path?query") are kept; anything else goes home.
+    const location = req.originalUrl.startsWith('/') ? req.originalUrl : '/';
+    res.redirect(301, publicOrigin + location);
   };
-}
-
-/** A path the web app renders as a public page that search engines may list. */
-const PUBLIC_PAGES: readonly RegExp[] = [
-  /^\/$/,
-  /^\/methodology$/,
-  /^\/methodology\/editions\/[^/]+$/,
-  /^\/docs$/,
-];
-
-/** Public, but no use in search results: sign-in and one-time links. */
-const UNLISTED_PAGES: readonly RegExp[] = [
-  /^\/login$/,
-  /^\/forgot-password$/,
-  /^\/invite\/[^/]+$/,
-  /^\/reset-password\/[^/]+$/,
-];
-
-/** The signed-in application. Its own not-found page handles unknown paths below /app. */
-const PRIVATE_APP = /^\/app(\/.*)?$/;
-
-export type PageKind = 'public' | 'unlisted' | 'app' | 'unknown';
-
-/**
- * How the web app treats a path. Keep in step with apps/web/src/app/router.tsx: a route
- * added there and not here is answered with 404 (the page still renders, but search
- * engines drop it).
- */
-export function classifyPage(pathname: string): PageKind {
-  if (PUBLIC_PAGES.some((p) => p.test(pathname))) return 'public';
-  if (UNLISTED_PAGES.some((p) => p.test(pathname))) return 'unlisted';
-  if (PRIVATE_APP.test(pathname)) return 'app';
-  return 'unknown';
 }
 
 export interface SitemapEntry {

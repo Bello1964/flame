@@ -8,7 +8,6 @@ import {
   seedMethodology,
   testConfig,
 } from '../test/context.js';
-import { classifyPage } from './seo.js';
 
 const PUBLIC_ORIGIN = 'https://flameops.app';
 const canonical = makeApp({
@@ -106,18 +105,5 @@ describe('robots.txt and sitemap.xml', () => {
   it('marks API responses noindex', async () => {
     const res = await onCanonical('/api/v1/health');
     expect(res.headers['x-robots-tag']).toBe('noindex');
-  });
-});
-
-describe('classifyPage', () => {
-  it('sorts web-app paths into listed, unlisted, app and unknown', () => {
-    expect(classifyPage('/')).toBe('public');
-    expect(classifyPage('/methodology/editions/x')).toBe('public');
-    expect(classifyPage('/login')).toBe('unlisted');
-    expect(classifyPage('/reset-password/t')).toBe('unlisted');
-    expect(classifyPage('/app')).toBe('app');
-    expect(classifyPage('/app/o/1/reports')).toBe('app');
-    expect(classifyPage('/apple')).toBe('unknown');
-    expect(classifyPage('/invite/a/b')).toBe('unknown');
   });
 });

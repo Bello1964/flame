@@ -50,6 +50,19 @@ const envSchema = z
         message: 'must be the same origin as PUBLIC_ORIGIN when PUBLIC_ORIGIN is set',
       });
     }
+    // Behind a TLS-terminating proxy (Heroku) without TRUST_PROXY, every request looks like
+    // plain HTTP, so the HTTPS redirect would send each page to itself forever.
+    if (
+      env.NODE_ENV === 'production' &&
+      env.PUBLIC_ORIGIN?.startsWith('https:') &&
+      env.TRUST_PROXY === 0
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['TRUST_PROXY'],
+        message: 'must be at least 1 in production when PUBLIC_ORIGIN is https (Heroku: 1)',
+      });
+    }
     if (env.NODE_ENV === 'production' && !env.RESEND_API_KEY) {
       ctx.addIssue({
         code: 'custom',

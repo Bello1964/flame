@@ -1,7 +1,7 @@
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import express, { Router, type RequestHandler } from 'express';
-import { classifyPage } from './seo.js';
+import { classifySitePage } from '@flame/shared';
 
 /** Compressed copies the web build writes next to its files (apps/web/vite.config.ts). */
 const ENCODINGS = [
@@ -109,12 +109,13 @@ export function webAppRouter(distDir: string): Router {
     if (req.path.length > 1 && req.path.endsWith('/')) {
       const q = req.originalUrl.indexOf('?');
       const query = q === -1 ? '' : req.originalUrl.slice(q);
-      // Leading slashes collapse to one, so the target can never become //other-host.
-      const target = req.path.replace(/\/+$/, '').replace(/^\/+/, '/') || '/';
+      // Leading slashes and backslashes collapse to one slash, so the target can never
+      // become //other-host (browsers read /\host as //host).
+      const target = req.path.replace(/\/+$/, '').replace(/^[/\\]+/, '/') || '/';
       res.redirect(301, target + query);
       return;
     }
-    const kind = classifyPage(req.path);
+    const kind = classifySitePage(req.path);
     if (kind !== 'public') res.setHeader('X-Robots-Tag', 'noindex');
     res.status(kind === 'unknown' ? 404 : 200);
     res.setHeader('Cache-Control', 'no-cache');
