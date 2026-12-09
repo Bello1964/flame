@@ -1,6 +1,8 @@
 # Architectural Workflow
 
 > **Status:** Draft v0.2 (2026-11-15). This document describes the _target_ architecture. It is guidance, not evidence that any feature exists. Sections marked **Implemented** reflect code in the repository; everything else is **Planned**.
+>
+> **Flame 1.0 programme (2026-12-09).** The finalisation plan is [docs/roadmap/FLAME_1_0_MILESTONES.md](../roadmap/FLAME_1_0_MILESTONES.md); its milestones are called R0–R15 here so they don't clash with Milestones 1–9 below. Where it changes behaviour described in this document, see [docs/roadmap/IMPLEMENTATION_IMPACT.md](../roadmap/IMPLEMENTATION_IMPACT.md). Sections below are updated only when a change is decided and built.
 
 ## 1. System context
 
@@ -374,6 +376,8 @@ Decisions confirmed with the product owner on 2026-11-17 and 2026-11-20. Code: `
 
 ## 10. Evidence
 
+**Not implemented** (planned). Prerequisite for Flame 1.0 work that stores files: calibration evidence and retained CSV import files (R1), LDAR and incident evidence (R7), evidence and audit packages (R10). Impact item S2.
+
 Files live in object storage; PostgreSQL holds metadata and relationships. Uploads are type- and size-checked, access is authorised per request and served through short-lived signed URLs. Evidence linked to approved records is not deleted.
 
 ## 11. Security baseline
@@ -475,4 +479,5 @@ Decisions 2026-11-20: Heroku hosts one app; the database is Neon, not Heroku Pos
 - OpenAPI documentation resolved 2026-11-17 (§12.2).
 - PostgreSQL RLS resolved 2026-11-17 (§11).
 - Methodology and emission-factor sources resolved 2026-11-16 (§8.1, edition 1); later changes are new editions.
-- Object-storage provider confirmation.
+- Object-storage provider confirmation (now blocking: Flame 1.0 S2).
+- Flame 1.0 decisions awaiting the product owner, listed in [IMPLEMENTATION_IMPACT.md §5](../roadmap/IMPLEMENTATION_IMPACT.md#5-questions-for-the-product-owner): emission-source generalisation (S1), background jobs and scheduler (S3), data-source types (A1), venting cause (A3), CSV import packages and limits (A6/A7), sourced Tier 3 pathways and required fields (T1), site-specific factors (T4), uncertainty (T5), deadline tracking, Excel export and a third signature on issued reports (G1–G3, each reversing a 2026-11-20 decision), verifier access (G4) and MFA (G5).
