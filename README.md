@@ -337,5 +337,6 @@ Then repeat setup steps 5–7.
 ## Further reading
 
 - [docs/architecture/ARCHITECTURAL_WORKFLOW.md](docs/architecture/ARCHITECTURAL_WORKFLOW.md): modules, roles and permissions, review and approval workflow, calculation integrity, security baseline, deployment.
+- [docs/roadmap/FLAME_1_0_MILESTONES.md](docs/roadmap/FLAME_1_0_MILESTONES.md): Flame 1.0 finalisation and regulatory-readiness plan; [IMPLEMENTATION_IMPACT.md](docs/roadmap/IMPLEMENTATION_IMPACT.md): what it changes in the current implementation.
 - [CLAUDE.md](CLAUDE.md): engineering rules for this repository (tenancy, units, calculation traceability).
 - API reference: `/docs` on any running instance.

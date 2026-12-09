@@ -9,7 +9,8 @@
 - **Initial data collection:** Manual entry, with architecture designed for future operational-system, meter, sensor, and other data integrations.
 - **Architecture:** Modular monolith with a shared PostgreSQL database and strict organisation-level tenant isolation.
 - **Business integrity:** Never confuse gas flared, gas vented, emissions, tCO2e, carbon-credit eligibility, and formally issued carbon credits. Calculating tCO2e does not automatically generate or issue carbon credits.
-- Treat this document and `docs/architecture/ARCHITECTURAL_WORKFLOW.md` as architectural guidance, not proof that planned functionality has already been implemented.
+- **Current programme (from 2026-12-09):** Flame 1.0 product finalisation and regulatory readiness, defined in `docs/roadmap/FLAME_1_0_MILESTONES.md` (milestones referred to as R0–R15 to avoid clashing with the delivered Milestones 1–9). Its effect on the existing implementation and the decisions it reopens are in `docs/roadmap/IMPLEMENTATION_IMPACT.md`. Regulatory readiness comes before feature expansion; R0 (audit) comes first.
+- Treat this document, `docs/architecture/ARCHITECTURAL_WORKFLOW.md` and the roadmap as architectural guidance, not proof that planned functionality has already been implemented.
 
 ## Tech Stack
 
@@ -98,6 +99,10 @@ These are confirmed architectural decisions, not proof that every dependency is 
 - MUST ensure only approved activity records contribute to officially approved emissions reports. Preliminary dashboards may show pending data only when its status is clear.
 - MUST prevent a user from approving their own submission.
 - MUST NOT claim regulatory compliance, independent verification, carbon-credit eligibility, or credit issuance without the applicable requirements and evidence.
+- MUST NOT describe Flame as NUPRC-approved or endorsed, or a report as regulator-accepted because it can be exported, unless that status has formally been granted.
+- MUST NOT label a record or calculation Tier 3 (or any tier) unless it meets that pathway's documented, sourced, versioned requirements; one measured input does not make a record Tier 3. Fields optional at ordinary entry become compulsory when a record is used on a Tier 3 pathway; the same rule applies to manual entry, CSV import, API submission and report generation, and the rule version applied is kept.
+- MUST treat bulk-imported (CSV) and API-submitted data exactly like manual entries: same validation, draft → review → approval workflow, separation of duties and audit, traceable to its import batch and original file. Never auto-approve imported data.
+- MUST NOT expose an emission-source category as supported until its method, required data, validation and report mapping are implemented and tested.
 - MUST NOT fabricate operational data, emission factors, gas composition, combustion efficiency, or regulatory requirements.
 
 ## Security and Data Protection
@@ -131,6 +136,7 @@ Delegate bounded frontend, backend, or independent review tasks to the correspon
 
 Load a specialised resource when its subject is relevant. Do not assume a referenced resource exists until it has been created.
 
+- `docs/roadmap/FLAME_1_0_MILESTONES.md` and `docs/roadmap/IMPLEMENTATION_IMPACT.md` — Flame 1.0 plan, impact on existing code, open decisions.
 - `.claude/skills/flare-calculator/SKILL.md` — Gas-flaring units, conversions, emissions calculations, factors, methodologies, and calculation integrity.
 - `.claude/skills/ui-design/SKILL.md` — FLAME art direction and design system (Basalt, Limestone, Oxide, Patina, Flare Amber; Instrument Serif, IBM Plex), marketing site, React dashboards, Tailwind CSS, shadcn/ui, accessibility, and data visualisation.
 - `.claude/agents/backend.md` — Backend, database, tenancy, security, API, and calculation implementation.
