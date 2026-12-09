@@ -14,13 +14,20 @@ Run on `main` at `c840ef7` (code identical to production release v10, `f13490c`;
 | Lint             | `npm run lint`                                       | Pass                                                                                                                 |
 | Format           | `npx prettier --check . '!deliverables/**'`          | Pass (the untracked `deliverables/` folder fails formatting; it is not part of the repository)                       |
 | Web tests        | `npm run test -w @flame/web`                         | 20 files, **185/185 pass**                                                                                           |
-| API tests        | `npm run test -w @flame/api`                         | **Not verified** (hung; see §1.1)                                                                                    |
+| API tests        | `npm run test -w @flame/api`                         | **Not clean locally**: 425/426 passed; failures are timeouts only (§1.1)                                             |
 | Production build | `npm run build`                                      | Pass                                                                                                                 |
 | Live smoke test  | health, editions, OpenAPI, SPA, cross-origin sign-in | Health `ok` with database `ok`; methodology edition 1 published; OpenAPI 3.1 served; cross-origin POST refused (403) |
 
 ### 1.1 API test result
 
-**Not verified.** Two runs on 2026-12-09 (one in the background, one in the foreground with a 9-minute limit) printed only the Vitest header and produced no test output before being stopped. The local PostgreSQL service was running and listening (ports 5433 and 5434). The cause was not diagnosed in R0: the audit did not inspect the API's environment files. This is the first backlog item to clear (see §4). Until a clean run is recorded, R0 makes no claim that the API suite passes on this machine.
+**Not clean on the development laptop; no code fault found.** Investigated on 2026-12-09:
+
+- **Database:** the tests use only the local Docker database `flame_test` (`localhost:5434`, or `TEST_DATABASE_URL`, unset here) and refuse any database whose name does not end in `_test`. They never touch the production Neon database.
+- **Early runs did not hang:** the default reporter prints nothing until the end. The first run, stopped after 10 minutes, had covered 3 files, with 25 worker-start crashes (Windows 0xC0000142) caused by memory exhaustion on the 8 GB laptop.
+- **After memory fixes:** the Copilot app was closed and the Docker VM capped at 2 GB via `.wslconfig`. Full runs then gave 424/426 and 425/426 (about 31–34 min). Every failure was a timeout, with no assertion failures, and a different test failed each run.
+- **Why tests time out:** many reporting tests take 12–21 s even on an idle machine, against a 20 s limit. Single queries take about 1 ms, and resets 33–102 ms.
+
+No release claim rests on the local suite until backlog item 0 is done.
 
 ## 2. Gap register by milestone
 
@@ -191,17 +198,17 @@ Run on `main` at `c840ef7` (code identical to production release v10, `f13490c`;
 
 Each item is a separate milestone branch and PR, with its decisions confirmed before coding.
 
-| Order | Work                                                                                                      | Why now                                                                       | Depends on               |
-| ----- | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ------------------------ |
-| 0     | **Fix the API test run** (§1.1)                                                                           | No release claim without a passing suite                                      | —                        |
-| 1     | **SEO implementation** (already agreed as next)                                                           | Agreed 2026-12-09                                                             | Domain host confirmation |
-| 2     | **Evidence storage** (S2)                                                                                 | Gates Tier 3 (crit. 7), calibration, incidents, imports                       | R2 choice confirmed      |
-| 3     | **Flare state and unlit flares** (A3, FV-5–FV-8, FV-2)                                                    | Gates Tier 3 (crit. 5); explicit guideline records                            | —                        |
-| 4     | **Instruments and data-source types** (A1, A2)                                                            | Gates Tier 3 (crit. 2, 7; TR-17 measurement standards)                        | 2                        |
-| 5     | **Uncertainty** (T5)                                                                                      | Template requirement; gates Tier 3 (crit. 6); IPCC defaults available (TR-15) | Specialist review        |
-| 6     | **Tier evaluation** (T1, T2; methodology edition 2, incl. proration and documented procedure, crit. 9–10) | TR-3; criteria confirmed                                                      | 2–5                      |
-| 7     | **CSV import** (A6, A7, S3)                                                                               | Volume and multi-year baseline loading                                        | 2                        |
-| 8     | **Incidents** (IR-7)                                                                                      | Required template section                                                     | 2                        |
-| 9     | **Baseline, multi-year trends, production data and intensity** (IR-1, IR-9, IR-11, MP-2)                  | Template requirements                                                         | 7                        |
-| 10    | Excel export, deadlines, issued-report reviewer (G1–G3)                                                   | Template format; reverses 2026-11-20 decisions                                | xlsx template            |
-| Later | Wider inventory (S1), LDAR, GHGEMP, verifier, MFA, staging, monitoring, backups                           | P1 or awaiting documents                                                      | —                        |
+| Order | Work                                                                                                                                                                                            | Why now                                                                       | Depends on               |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ------------------------ |
+| 0     | **Reliable API test signal** (§1.1): (a) GitHub Actions CI running the API suite against its own PostgreSQL on every PR (the repo has no CI); (b) profile why reporting tests take 12–21 s each | No release claim without a passing suite                                      | —                        |
+| 1     | **SEO implementation** (already agreed as next)                                                                                                                                                 | Agreed 2026-12-09                                                             | Domain host confirmation |
+| 2     | **Evidence storage** (S2)                                                                                                                                                                       | Gates Tier 3 (crit. 7), calibration, incidents, imports                       | R2 choice confirmed      |
+| 3     | **Flare state and unlit flares** (A3, FV-5–FV-8, FV-2)                                                                                                                                          | Gates Tier 3 (crit. 5); explicit guideline records                            | —                        |
+| 4     | **Instruments and data-source types** (A1, A2)                                                                                                                                                  | Gates Tier 3 (crit. 2, 7; TR-17 measurement standards)                        | 2                        |
+| 5     | **Uncertainty** (T5)                                                                                                                                                                            | Template requirement; gates Tier 3 (crit. 6); IPCC defaults available (TR-15) | Specialist review        |
+| 6     | **Tier evaluation** (T1, T2; methodology edition 2, incl. proration and documented procedure, crit. 9–10)                                                                                       | TR-3; criteria confirmed                                                      | 2–5                      |
+| 7     | **CSV import** (A6, A7, S3)                                                                                                                                                                     | Volume and multi-year baseline loading                                        | 2                        |
+| 8     | **Incidents** (IR-7)                                                                                                                                                                            | Required template section                                                     | 2                        |
+| 9     | **Baseline, multi-year trends, production data and intensity** (IR-1, IR-9, IR-11, MP-2)                                                                                                        | Template requirements                                                         | 7                        |
+| 10    | Excel export, deadlines, issued-report reviewer (G1–G3)                                                                                                                                         | Template format; reverses 2026-11-20 decisions                                | xlsx template            |
+| Later | Wider inventory (S1), LDAR, GHGEMP, verifier, MFA, staging, monitoring, backups                                                                                                                 | P1 or awaiting documents                                                      | —                        |
