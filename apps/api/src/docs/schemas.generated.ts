@@ -5600,6 +5600,10 @@ export const sharedSchemas: Record<string, Record<string, unknown>> = {
     additionalProperties: false,
     description: 'Returned by POST /auth/login and GET /auth/session.',
   },
+  SitePageKind: {
+    type: 'string',
+    enum: ['app', 'public', 'unknown', 'unlisted'],
+  },
   TemperatureUnit: {
     type: 'string',
     enum: ['CELSIUS', 'FAHRENHEIT', 'KELVIN'],

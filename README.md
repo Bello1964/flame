@@ -173,6 +173,7 @@ The API reads `apps/api/.env` (git-ignored). Variables are validated with Zod at
 | `PORT`                                | `4000`                  | API port. Heroku sets it                                                       |
 | `LOG_LEVEL`                           | `info`                  | `fatal` … `trace`, or `silent`                                                 |
 | `WEB_ORIGIN`                          | `http://localhost:5173` | Allowed origin for state-changing requests; base of email links                |
+| `PUBLIC_ORIGIN`                       | not set                 | Canonical public address; other hosts redirect to it. Must equal `WEB_ORIGIN`  |
 | `TRUST_PROXY`                         | `0`                     | Reverse-proxy hops to trust for client IPs (`1` on Heroku)                     |
 | `SESSION_IDLE_MINUTES`                | `60`                    | Idle session timeout                                                           |
 | `SESSION_ABSOLUTE_HOURS`              | `12`                    | Absolute session lifetime                                                      |
@@ -273,7 +274,8 @@ Target: **one Heroku app** (API + built SPA, same origin) and **Neon PostgreSQL*
 NODE_ENV=production
 DATABASE_URL=<restricted app login, Neon direct host, sslmode=verify-full>
 MIGRATION_DATABASE_URL=<Neon owner, direct host, sslmode=require>
-WEB_ORIGIN=https://<app>.herokuapp.com        # exact, no trailing slash
+WEB_ORIGIN=https://flameops.app               # exact, no trailing slash
+PUBLIC_ORIGIN=https://flameops.app            # same origin; www and herokuapp.com redirect here
 TRUST_PROXY=1
 RESEND_API_KEY=<key>
 EMAIL_FROM=Flame <sender@verified-domain>

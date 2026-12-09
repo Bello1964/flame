@@ -33,6 +33,7 @@ export const testConfig: AppConfig = {
   isProduction: false,
   isDevelopment: false,
   webOrigin: WEB_ORIGIN,
+  publicOrigin: null,
   trustProxy: 0,
   session: {
     cookieName: 'flame_sid',

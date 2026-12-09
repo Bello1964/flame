@@ -15,6 +15,16 @@ const envSchema = z
       .default('info'),
     DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
     WEB_ORIGIN: z.url().default('http://localhost:5173'),
+    /**
+     * The site's one public address, e.g. https://flameops.app. When set, requests for any
+     * other host (www, *.herokuapp.com) or over plain HTTP are redirected to it, and
+     * robots.txt and sitemap.xml advertise it. Leave unset locally: nothing is redirected and
+     * robots.txt asks crawlers to stay away.
+     */
+    PUBLIC_ORIGIN: z.preprocess(
+      (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+      z.url({ protocol: /^https?$/ }).optional(),
+    ),
     /** Number of reverse-proxy hops to trust for client IPs (Heroku: 1). */
     TRUST_PROXY: z.coerce.number().int().min(0).default(0),
     SESSION_IDLE_MINUTES: z.coerce.number().int().positive().default(60),
@@ -31,6 +41,28 @@ const envSchema = z
     EMAIL_FROM: optionalSetting,
   })
   .superRefine((env, ctx) => {
+    // With redirects on, every browser is on PUBLIC_ORIGIN, so the CSRF check and email links
+    // must use the same origin or every form submission would be rejected.
+    if (env.PUBLIC_ORIGIN && new URL(env.PUBLIC_ORIGIN).origin !== new URL(env.WEB_ORIGIN).origin) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['WEB_ORIGIN'],
+        message: 'must be the same origin as PUBLIC_ORIGIN when PUBLIC_ORIGIN is set',
+      });
+    }
+    // Behind a TLS-terminating proxy (Heroku) without TRUST_PROXY, every request looks like
+    // plain HTTP, so the HTTPS redirect would send each page to itself forever.
+    if (
+      env.NODE_ENV === 'production' &&
+      env.PUBLIC_ORIGIN?.startsWith('https:') &&
+      env.TRUST_PROXY === 0
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['TRUST_PROXY'],
+        message: 'must be at least 1 in production when PUBLIC_ORIGIN is https (Heroku: 1)',
+      });
+    }
     if (env.NODE_ENV === 'production' && !env.RESEND_API_KEY) {
       ctx.addIssue({
         code: 'custom',
@@ -73,6 +105,8 @@ export interface AppConfig {
   /** NODE_ENV=development: enables development-only routes such as GET /dev/mailbox. */
   isDevelopment: boolean;
   webOrigin: string;
+  /** The canonical public origin (no trailing slash), or null when not set. */
+  publicOrigin: string | null;
   trustProxy: number;
   session: {
     cookieName: string;
@@ -98,6 +132,7 @@ export function toAppConfig(env: Env): AppConfig {
     isProduction,
     isDevelopment: env.NODE_ENV === 'development',
     webOrigin: new URL(env.WEB_ORIGIN).origin,
+    publicOrigin: env.PUBLIC_ORIGIN ? new URL(env.PUBLIC_ORIGIN).origin : null,
     trustProxy: env.TRUST_PROXY,
     session: {
       // __Host- prefix requires Secure, Path=/ and no Domain — only usable over HTTPS.

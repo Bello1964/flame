@@ -7,8 +7,11 @@ import { DOCUMENTED_ROUTES, buildOpenApiDocument, openApiPath } from './openapi.
 import { sharedSchemas } from './schemas.generated.js';
 
 const API = '/api/v1';
-/** Served outside the documented API surface: the description itself. */
-const UNDOCUMENTED = new Set(['GET /openapi.json']);
+/**
+ * Served outside the documented API surface: the description itself, and the site files
+ * for search engines (src/middleware/seo.ts).
+ */
+const UNDOCUMENTED = new Set(['GET /openapi.json', 'GET /robots.txt', 'GET /sitemap.xml']);
 
 interface Layer {
   route?: { path: string; methods: Record<string, boolean> };
@@ -42,7 +45,7 @@ function registeredRoutes(): Set<string> {
   const walk = (stack: Layer[], prefix: string): void => {
     for (const layer of stack) {
       if (layer.route) {
-        const full = `${prefix}${layer.route.path}`.replace(/\/$/, '');
+        const full = `${prefix}${layer.route.path}`.replace(/\/{2,}/g, '/').replace(/\/$/, '');
         for (const method of Object.keys(layer.route.methods)) {
           if (method === '_all') continue;
           found.add(

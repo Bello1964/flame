@@ -31,6 +31,36 @@ describe('loadEnv', () => {
     });
   });
 
+  it('takes an optional canonical public origin, which must match WEB_ORIGIN', () => {
+    const db = { DATABASE_URL: 'postgresql://u:p@localhost:5433/db' };
+    expect(toAppConfig(loadEnv({ ...db, PUBLIC_ORIGIN: '' })).publicOrigin).toBeNull();
+    const env = loadEnv({
+      ...db,
+      PUBLIC_ORIGIN: 'https://flameops.app/',
+      WEB_ORIGIN: 'https://flameops.app',
+    });
+    expect(toAppConfig(env).publicOrigin).toBe('https://flameops.app');
+    expect(() =>
+      loadEnv({ ...db, PUBLIC_ORIGIN: 'https://flameops.app', WEB_ORIGIN: 'https://x.example' }),
+    ).toThrow(/WEB_ORIGIN/);
+    expect(() =>
+      loadEnv({ ...db, PUBLIC_ORIGIN: 'ftp://flameops.app', WEB_ORIGIN: 'ftp://flameops.app' }),
+    ).toThrow(/PUBLIC_ORIGIN/);
+  });
+
+  it('refuses an https public origin in production without a trusted proxy (redirect loop)', () => {
+    const prod = {
+      DATABASE_URL: 'postgresql://u:p@localhost:5433/db',
+      NODE_ENV: 'production',
+      RESEND_API_KEY: 're_test',
+      EMAIL_FROM: 'Flame <a@b.example>',
+      PUBLIC_ORIGIN: 'https://flameops.app',
+      WEB_ORIGIN: 'https://flameops.app',
+    };
+    expect(() => loadEnv(prod)).toThrow(/TRUST_PROXY/);
+    expect(loadEnv({ ...prod, TRUST_PROXY: '1' }).TRUST_PROXY).toBe(1);
+  });
+
   it('uses the development mailbox without RESEND_API_KEY outside production', () => {
     const env = loadEnv({ DATABASE_URL: 'postgresql://u:p@localhost:5433/db', RESEND_API_KEY: '' });
     const config = toAppConfig(env);

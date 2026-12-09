@@ -39,7 +39,12 @@ describe('the API reference page', () => {
     mockApi(signedOut);
     renderApp('/docs');
     expect(await screen.findByText('Loading the API reference…')).toBeInTheDocument();
-    const script = document.querySelector<HTMLScriptElement>('script[src*="swagger-ui"]');
+    // The loading text can render before the effect that adds the script tag has run.
+    const script = await waitFor(() => {
+      const found = document.querySelector<HTMLScriptElement>('script[src*="swagger-ui"]');
+      expect(found).not.toBeNull();
+      return found;
+    });
     expect(script?.src).toMatch(/swagger-ui-dist@\d+\.\d+\.\d+\/swagger-ui-bundle\.js$/);
     expect(script?.integrity).toMatch(/^sha384-/);
     expect(script?.crossOrigin).toBe('anonymous');
