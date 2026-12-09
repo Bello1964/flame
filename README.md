@@ -254,6 +254,8 @@ Before opening a pull request:
 npm run typecheck && npm run lint && npm run format:check && npm test
 ```
 
+GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the same checks, plus `npm run build`, on every pull request and on pushes to `main`. The tests run against a throwaway PostgreSQL 18 service container.
+
 ---
 
 ## Production deployment
