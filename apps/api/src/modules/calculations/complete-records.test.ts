@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  CALCULATION_CHANGED_CODE,
   RECORD_INCOMPLETE_CODE,
   type ActivityRecordDto,
   type CalculationDto,
@@ -301,6 +302,96 @@ describe('approving a complete record', () => {
   });
 });
 
+describe('approving what was forwarded', () => {
+  it('keeps the calculation basis with the forward, and refuses approval once it changed', async () => {
+    const r = await create(w.ready);
+    await toAwaitingApproval(r.id);
+    const analysis = await prisma.gasComposition.findFirstOrThrow({
+      where: { flareSourceId: w.ready },
+    });
+    const forwarded = await prisma.activityRecordEvent.findFirstOrThrow({
+      where: { activityRecordId: r.id, type: 'FORWARDED' },
+    });
+    expect(forwarded.details).toMatchObject({
+      calculation: {
+        route: 'COMPOSITION_FLARING',
+        gasCompositionId: analysis.id,
+        flareEfficiencyId: null,
+        efficiencySource: 'METHODOLOGY_DEFAULT',
+      },
+    });
+
+    // A tested efficiency recorded after the forward changes the figures.
+    const e = await post(w.entry, `${base(w.org)}/flare-sources/${w.ready}/flare-efficiencies`, {
+      validFrom: '2026-01-01',
+      basis: 'MEASURED_TEST',
+      testDate: '2025-12-15',
+      combustionEfficiencyPercent: '99',
+      uncombustedMethanePercent: '1',
+      sourceReference: 'TEST-2025-12',
+    });
+    expect(e.status, JSON.stringify(e.body)).toBe(201);
+    const res = await act(w.approver, r.id, 'approve');
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe(CALCULATION_CHANGED_CODE);
+    expect(res.body.error.details).toMatchObject({
+      forwarded: { efficiencySource: 'METHODOLOGY_DEFAULT' },
+      now: { efficiencySource: 'FLARE_RECORD', flareEfficiencyId: e.body.data.id },
+    });
+    expect(await calculations(r.id)).toEqual([]);
+
+    // Returned and reviewed again, it is approved on the new basis.
+    expect((await act(w.approver, r.id, 'return', { comment: 'New flare test' })).status).toBe(200);
+    await ok(w.entry, r.id, 'submit');
+    await ok(w.reviewer, r.id, 'start-review');
+    await ok(w.reviewer, r.id, 'forward');
+    await ok(w.approver, r.id, 'approve');
+    expect((await calculations(r.id))[0]).toMatchObject({ efficiencySource: 'FLARE_RECORD' });
+  });
+
+  it('refuses to forward a record whose input was withdrawn during review', async () => {
+    const r = await create(w.ready);
+    await ok(w.entry, r.id, 'submit');
+    await ok(w.reviewer, r.id, 'start-review');
+    const analysis = await prisma.gasComposition.findFirstOrThrow({
+      where: { flareSourceId: w.ready },
+    });
+    await post(w.entry, `${base(w.org)}/gas-compositions/${analysis.id}/withdraw`, {
+      reason: 'Wrong sample',
+    });
+    const res = await act(w.reviewer, r.id, 'forward');
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe(RECORD_INCOMPLETE_CODE);
+  });
+
+  it('lists what is missing for each record a bulk approval refuses', async () => {
+    const r = await create(w.ready);
+    await toAwaitingApproval(r.id);
+    const analysis = await prisma.gasComposition.findFirstOrThrow({
+      where: { flareSourceId: w.ready },
+    });
+    await post(w.entry, `${base(w.org)}/gas-compositions/${analysis.id}/withdraw`, {
+      reason: 'Wrong sample',
+    });
+    const res = await post(w.approver, `${base(w.org)}/activity-records/bulk`, {
+      action: 'approve',
+      ids: [r.id],
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.data).toEqual([
+      {
+        id: r.id,
+        ok: false,
+        error: {
+          code: RECORD_INCOMPLETE_CODE,
+          message: expect.any(String),
+          missing: [expect.stringMatching(/gas analysis/)],
+        },
+      },
+    ]);
+  });
+});
+
 describe('database safeguards', () => {
   it('never lets a record become approved without its calculation, even for the schema owner', async () => {
     const r = await create(w.ready);
@@ -343,5 +434,31 @@ describe('database safeguards', () => {
         },
       }),
     ).rejects.toThrow(/created only by that approval/);
+  });
+
+  it('allows one calculation approved with each record, resting on active inputs only', async () => {
+    const r = await create(w.ready);
+    await toAwaitingApproval(r.id);
+    await ok(w.approver, r.id, 'approve');
+    const existing = await prisma.calculation.findFirstOrThrow({
+      where: { activityRecordId: r.id },
+    });
+    const { id: _id, createdAt: _c, updatedAt: _u, ...copy } = existing;
+    // The same approver at the same moment, as if the approval had run twice.
+    const second = () =>
+      ownerPrisma.calculation.create({
+        data: {
+          ...copy,
+          version: 2,
+          inputs: copy.inputs as object,
+          steps: copy.steps as object,
+          qualityReasons: copy.qualityReasons as object,
+        },
+      });
+    await expect(second()).rejects.toThrow(/calculations_one_with_record|Unique constraint/);
+    await post(w.entry, `${base(w.org)}/gas-compositions/${existing.gasCompositionId}/withdraw`, {
+      reason: 'Wrong sample',
+    });
+    await expect(second()).rejects.toThrow(/gas analysis has been withdrawn/);
   });
 });

@@ -1002,9 +1002,17 @@ export const sharedSchemas: Record<string, Record<string, unknown>> = {
               message: {
                 type: 'string',
               },
+              missing: {
+                type: 'array',
+                items: {
+                  type: 'string',
+                },
+              },
             },
             required: ['code', 'message'],
             additionalProperties: false,
+            description:
+              "`missing`: for RECORD_INCOMPLETE, what the record's calculation still needs.",
           },
         },
         required: ['id', 'ok', 'error'],
@@ -1024,6 +1032,67 @@ export const sharedSchemas: Record<string, Record<string, unknown>> = {
       'start-review',
       'submit',
     ],
+  },
+  CalculationBasis: {
+    type: 'object',
+    properties: {
+      route: {
+        $ref: '#/components/schemas/CalculationRoute',
+      },
+      editionId: {
+        type: 'string',
+      },
+      gasCompositionId: {
+        type: 'string',
+      },
+      flareEfficiencyId: {
+        anyOf: [
+          {
+            type: 'string',
+          },
+          {
+            type: 'null',
+          },
+        ],
+      },
+      efficiencySource: {
+        anyOf: [
+          {
+            $ref: '#/components/schemas/EfficiencySource',
+          },
+          {
+            type: 'null',
+          },
+        ],
+      },
+      co2eTonnes: {
+        type: 'string',
+      },
+    },
+    required: [
+      'route',
+      'editionId',
+      'gasCompositionId',
+      'flareEfficiencyId',
+      'efficiencySource',
+      'co2eTonnes',
+    ],
+    additionalProperties: false,
+    description:
+      "What a record's calculation rests on. Stored with the record's forward for approval, so that approval creates the calculation the reviewer forwarded (§8.1).",
+  },
+  CalculationChangedDetails: {
+    type: 'object',
+    properties: {
+      forwarded: {
+        $ref: '#/components/schemas/CalculationBasis',
+      },
+      now: {
+        $ref: '#/components/schemas/CalculationBasis',
+      },
+    },
+    required: ['forwarded', 'now'],
+    additionalProperties: false,
   },
   CalculationDto: {
     type: 'object',

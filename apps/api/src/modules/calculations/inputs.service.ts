@@ -178,6 +178,14 @@ export class InputsService {
 
   async withdrawComposition(actor: Actor, id: string, reason: string) {
     await this.prisma.$transaction(async (tx) => {
+      // Lock the flare source first, as record approval does (§8.1): an approval that
+      // reads this input as active then commits before the withdrawal, never after it.
+      const source = await tx.gasComposition.findFirst({
+        where: { id, organisationId: actor.organisationId },
+        select: { flareSourceId: true },
+      });
+      if (!source) throw notFound('Gas analysis not found');
+      await lockFlareSource(tx, actor.organisationId, source.flareSourceId);
       await tx.$queryRaw`SELECT id FROM gas_compositions WHERE id = ${id}::uuid AND "organisationId" = ${actor.organisationId}::uuid FOR UPDATE`;
       const row = await tx.gasComposition.findFirst({
         where: { id, organisationId: actor.organisationId },
@@ -243,6 +251,14 @@ export class InputsService {
 
   async withdrawEfficiency(actor: Actor, id: string, reason: string) {
     await this.prisma.$transaction(async (tx) => {
+      // Lock the flare source first, as record approval does (§8.1): an approval that
+      // reads this input as active then commits before the withdrawal, never after it.
+      const source = await tx.flareEfficiency.findFirst({
+        where: { id, organisationId: actor.organisationId },
+        select: { flareSourceId: true },
+      });
+      if (!source) throw notFound('Flare efficiency record not found');
+      await lockFlareSource(tx, actor.organisationId, source.flareSourceId);
       await tx.$queryRaw`SELECT id FROM flare_efficiencies WHERE id = ${id}::uuid AND "organisationId" = ${actor.organisationId}::uuid FOR UPDATE`;
       const row = await tx.flareEfficiency.findFirst({
         where: { id, organisationId: actor.organisationId },

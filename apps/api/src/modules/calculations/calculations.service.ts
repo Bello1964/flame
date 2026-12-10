@@ -1,5 +1,6 @@
 import {
   CALCULATION_COMMENT_REQUIRED,
+  CALCULATION_CHANGED_CODE,
   RECORD_INCOMPLETE_CODE,
   SEPARATION_OF_DUTIES_CODE,
   type CalculationAction,
@@ -8,6 +9,8 @@ import {
   type CalculationRoute,
   type EfficiencySource,
   type RecordIncompleteDetails,
+  type CalculationBasis,
+  type CalculationChangedDetails,
   type CalculationEventDto,
   type CalculationStepDto,
 } from '@flame/shared';
@@ -95,6 +98,16 @@ function refusalError(r: Refusal): AppError {
   if (r.kind === 'permission') return forbidden();
   if (r.kind === 'separation') return new AppError(403, SEPARATION_OF_DUTIES_CODE, r.message);
   return conflict(r.message);
+}
+
+export function calculationChanged(forwarded: CalculationBasis, now: CalculationBasis): AppError {
+  const details: CalculationChangedDetails = { forwarded, now };
+  return new AppError(
+    409,
+    CALCULATION_CHANGED_CODE,
+    'The calculation has changed since this record was forwarded for approval: return it so the change is reviewed',
+    details,
+  );
 }
 
 export function incomplete(missing: string[]): AppError {
@@ -369,8 +382,28 @@ export class CalculationsService {
   }
 
   /** What an activity record still needs before it can be submitted or approved. */
-  async missingFor(db: Db, organisationId: string, recordId: string): Promise<string[]> {
-    return (await this.plan(db, organisationId, recordId)).missing;
+  /**
+   * What the record's calculation still needs, or (when nothing is missing) what it rests
+   * on: the basis stored when the record is forwarded and compared at approval.
+   */
+  async check(
+    db: Db,
+    organisationId: string,
+    recordId: string,
+  ): Promise<{ missing: string[]; basis: CalculationBasis | null }> {
+    const { missing, planned } = await this.plan(db, organisationId, recordId);
+    if (!planned) return { missing, basis: null };
+    return {
+      missing: [],
+      basis: {
+        route: planned.route,
+        editionId: planned.edition.id,
+        gasCompositionId: planned.composition.id,
+        flareEfficiencyId: planned.efficiencyId,
+        efficiencySource: planned.efficiencySource,
+        co2eTonnes: planned.result.co2eTonnes,
+      },
+    };
   }
 
   /**
@@ -576,7 +609,7 @@ export class CalculationsService {
         });
         if (record?.status !== 'APPROVED') {
           throw conflict(
-            'The activity record has been revised since this calculation; recalculate it instead',
+            'The activity record has been revised since this calculation; the approved revision has its own calculation',
           );
         }
       }

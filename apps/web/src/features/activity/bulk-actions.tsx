@@ -89,7 +89,10 @@ export function BulkActionBar({ selection }: { selection: Selection }) {
           const failed = results.flatMap((r) => {
             if (r.ok) return [];
             const record = records.find((x) => x.id === r.id);
-            return [{ label: record ? periodLabel(record) : r.id, message: r.error.message }];
+            const missing = r.error.missing?.length ? `: ${r.error.missing.join('; ')}` : '';
+            return [
+              { label: record ? periodLabel(record) : r.id, message: r.error.message + missing },
+            ];
           });
           if (ok > 0) {
             toast.success(

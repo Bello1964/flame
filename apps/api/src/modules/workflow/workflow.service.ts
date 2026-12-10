@@ -1,11 +1,14 @@
 import {
   COMMENT_REQUIRED_ACTIONS,
   OVERLAP_BLOCKED_CODE,
+  RECORD_INCOMPLETE_CODE,
   SEPARATION_OF_DUTIES_CODE,
   type ActivityAction,
   type ActivityRecordDto,
   type BulkActivityResult,
+  type CalculationBasis,
   type OverlapErrorDetails,
+  type RecordIncompleteDetails,
 } from '@flame/shared';
 import type {
   ActivityRecord,
@@ -21,7 +24,11 @@ import type { ActivityService, Caller } from '../activity/activity.service.js';
 import type { Actor } from '../facilities/facilities.service.js';
 import { recordAudit } from '../audit/audit.service.js';
 import { lockFlareSource } from '../facilities/facilities.repository.js';
-import { incomplete, type CalculationsService } from '../calculations/calculations.service.js';
+import {
+  calculationChanged,
+  incomplete,
+  type CalculationsService,
+} from '../calculations/calculations.service.js';
 import { refusalFor, type Refusal } from './workflow.rules.js';
 import type { BulkInput } from './workflow.schemas.js';
 
@@ -123,7 +130,15 @@ export class WorkflowService {
         results.push({ id, ok: true, status });
       } catch (err) {
         if (err instanceof AppError) {
-          results.push({ id, ok: false, error: { code: err.code, message: err.message } });
+          const missing =
+            err.code === RECORD_INCOMPLETE_CODE
+              ? (err.details as RecordIncompleteDetails | undefined)?.missing
+              : undefined;
+          results.push({
+            id,
+            ok: false,
+            error: { code: err.code, message: err.message, ...(missing ? { missing } : {}) },
+          });
           continue;
         }
         this.logger.error(
@@ -279,9 +294,11 @@ export class WorkflowService {
     if (action === 'approve' && record.revisionOfId) {
       await repo.lockRecord(tx, org, record.revisionOfId);
     }
-    const checksOverlap = action === 'submit' || action === 'approve';
-    // Serialises against other submissions and approvals for the same flare source.
-    if (checksOverlap) await lockFlareSource(tx, org, record.flareSourceId);
+    // Serialises against other submissions and approvals for the same flare source, and
+    // against changes to its calculation inputs.
+    if (action === 'submit' || action === 'forward' || action === 'approve') {
+      await lockFlareSource(tx, org, record.flareSourceId);
+    }
     const source = await repo.findFlareSourceForActivity(tx, org, record.flareSourceId);
     if (!source) throw notFound('Flare source not found');
 
@@ -300,10 +317,19 @@ export class WorkflowService {
     if (action === 'submit') await this.blockOverlaps(tx, record, repo.COMMITTED_STATUSES);
     if (action === 'approve') await this.blockOverlaps(tx, record, ['APPROVED']);
     // Complete records (§7.1): nothing its calculation needs may be missing when it is
-    // submitted, nor when it is approved (an input could have been withdrawn since).
-    if (action === 'submit' || action === 'approve') {
-      const missing = await this.calculations.missingFor(tx, org, id);
-      if (missing.length > 0) throw incomplete(missing);
+    // submitted, forwarded or approved (an input could have been withdrawn since). The flare
+    // source is locked for these steps, and input changes lock it too, so what is checked
+    // here is what the approval's calculation uses.
+    let basis: CalculationBasis | null = null;
+    if (action === 'submit' || action === 'forward' || action === 'approve') {
+      const checked = await this.calculations.check(tx, org, id);
+      if (checked.missing.length > 0) throw incomplete(checked.missing);
+      basis = checked.basis;
+    }
+    // Approval creates the calculation the reviewer forwarded, or none (§8.1).
+    if (action === 'approve' && basis) {
+      const forwarded = await forwardedBasis(tx, org, id);
+      if (forwarded && !sameBasis(forwarded, basis)) throw calculationChanged(forwarded, basis);
     }
 
     const t = TRANSITIONS[action];
@@ -324,10 +350,13 @@ export class WorkflowService {
     });
 
     // Warnings as the submitter and approver saw them are kept with those steps.
+    // The forward keeps what the reviewer saw the calculation rest on.
     const details =
       action === 'submit' || action === 'approve'
         ? { warnings: await this.activity.currentWarnings(tx, record) }
-        : undefined;
+        : action === 'forward' && basis
+          ? { calculation: basis }
+          : undefined;
     await repo.addEvent(tx, {
       organisationId: org,
       activityRecordId: id,
@@ -342,7 +371,12 @@ export class WorkflowService {
       fromStatus: record.status,
       toStatus: t.to,
       ...(comment ? { comment } : {}),
-      ...(details ? { warnings: details.warnings.map((w) => w.code) } : {}),
+      ...(details && 'warnings' in details
+        ? { warnings: details.warnings.map((w) => w.code) }
+        : {}),
+      ...(details && 'calculation' in details
+        ? { calculation: details.calculation as unknown as Prisma.InputJsonObject }
+        : {}),
     });
 
     if (action === 'approve' && record.revisionOfId) {
@@ -485,4 +519,34 @@ function valuesOf(r: ActivityRecord): Prisma.ActivityRecordUncheckedCreateInput 
     createdById: r.createdById,
     updatedById: r.updatedById,
   };
+}
+
+/** The calculation basis stored with the record's latest forward, if any (§8.1). */
+async function forwardedBasis(
+  tx: Prisma.TransactionClient,
+  organisationId: string,
+  activityRecordId: string,
+): Promise<CalculationBasis | null> {
+  const event = await tx.activityRecordEvent.findFirst({
+    where: { organisationId, activityRecordId, type: 'FORWARDED' },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    select: { details: true },
+  });
+  const details = event?.details;
+  if (typeof details !== 'object' || details === null || Array.isArray(details)) return null;
+  const calculation = (details as Record<string, unknown>)['calculation'];
+  return typeof calculation === 'object' && calculation !== null
+    ? (calculation as CalculationBasis)
+    : null;
+}
+
+function sameBasis(a: CalculationBasis, b: CalculationBasis): boolean {
+  return (
+    a.route === b.route &&
+    a.editionId === b.editionId &&
+    a.gasCompositionId === b.gasCompositionId &&
+    a.flareEfficiencyId === b.flareEfficiencyId &&
+    a.efficiencySource === b.efficiencySource &&
+    a.co2eTonnes === b.co2eTonnes
+  );
 }
