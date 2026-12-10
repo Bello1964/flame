@@ -24,9 +24,23 @@ export function productPage<P extends ProductPage['path']>(path: P): ProductPage
   return page;
 }
 
+/** The contact form: public and listed. */
+export const CONTACT_PATH = '/contact';
+
+/**
+ * Draft About, Privacy and Terms pages: public but unlisted (noindex, not in the sitemap)
+ * until the product owner approves their final text.
+ */
+export const DRAFT_PAGES = [
+  { path: '/about', meta: 'about' },
+  { path: '/privacy', meta: 'privacy' },
+  { path: '/terms', meta: 'terms' },
+] as const satisfies readonly { path: string; meta: string }[];
+
 /** Public pages search engines may list. */
 const PUBLIC_PAGES: readonly RegExp[] = [
   /^\/$/,
+  /^\/contact$/,
   /^\/methodology$/,
   /^\/methodology\/editions\/[^/]+$/,
   /^\/docs$/,
@@ -35,6 +49,7 @@ const PUBLIC_PAGES: readonly RegExp[] = [
 /** Public, but no use in search results: sign-in and one-time links. */
 const UNLISTED_PAGES: readonly RegExp[] = [
   /^\/login$/,
+  /^\/(about|privacy|terms)$/,
   /^\/forgot-password$/,
   /^\/invite\/[^/]+$/,
   /^\/reset-password\/[^/]+$/,
@@ -51,6 +66,7 @@ const SIGNED_IN_APP: readonly RegExp[] = [
   /^\/admin\/methodology(\/[^/]+)?$/,
   /^\/admin\/organisations$/,
   /^\/admin\/platform-admins$/,
+  /^\/admin\/enquiries(\/[^/]+)?$/,
   /^\/account$/,
 ];
 
@@ -107,6 +123,23 @@ export const SITE_PAGE_META = {
     title: 'How Flame works: from flare source to approved tCO2e',
     description:
       'Flare sources, activity records, validation, calculation, three-person review and reporting: what each step of Flame records, and what is not built yet.',
+  },
+  contact: {
+    title: 'Contact Flame',
+    description:
+      'Tell us about your flaring and venting operations. We reply by email; your message is kept for 24 months and then deleted.',
+  },
+  about: {
+    title: 'About Flame (draft)',
+    description: 'Who operates Flame, and what it is and is not.',
+  },
+  privacy: {
+    title: 'Privacy notice (draft) · Flame',
+    description: 'What personal data Flame processes, why, for how long, and your rights.',
+  },
+  terms: {
+    title: 'Terms of use (draft) · Flame',
+    description: 'The terms for using the Flame website and application.',
   },
   docs: {
     title: 'API reference · Flame',

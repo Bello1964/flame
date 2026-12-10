@@ -94,6 +94,10 @@ describe('robots.txt and sitemap.xml', () => {
     for (const page of PRODUCT_PAGES) {
       expect(res.text).toContain(`<loc>https://flameops.app${page.path}</loc>`);
     }
+    expect(res.text).toContain('<loc>https://flameops.app/contact</loc>');
+    for (const draft of ['/about', '/privacy', '/terms']) {
+      expect(res.text).not.toContain(`flameops.app${draft}<`);
+    }
     expect(res.text).toMatch(
       new RegExp(
         `<loc>https://flameops.app/methodology/editions/${approved}</loc><lastmod>\\d{4}-\\d{2}-\\d{2}</lastmod>`,

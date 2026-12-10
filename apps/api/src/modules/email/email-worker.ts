@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
 import { withSystemScope } from '../../lib/db-scope.js';
 import { recordAudit } from '../audit/audit.service.js';
-import { withoutLink } from './outbox.js';
+import { payloadAfterDelivery } from './outbox.js';
 import { EmailSendError, type EmailSender } from './senders.js';
 import { renderEmail } from './templates.js';
 
@@ -155,7 +155,7 @@ export class EmailWorker {
           status: 'CANCELLED',
           claimedAt: null,
           lastError: cancelReason,
-          payload: withoutLink(row.payload),
+          payload: payloadAfterDelivery(row.template, row.payload),
         },
       });
       return;
@@ -184,7 +184,7 @@ export class EmailWorker {
             lastError: null,
             payload: this.sender.retainsContent
               ? (row.payload as Prisma.InputJsonValue)
-              : withoutLink(row.payload),
+              : payloadAfterDelivery(row.template, row.payload),
           },
         });
         return;
@@ -227,7 +227,7 @@ export class EmailWorker {
           status: 'FAILED',
           claimedAt: null,
           lastError: truncate(error),
-          payload: withoutLink(row.payload),
+          payload: payloadAfterDelivery(row.template, row.payload),
         },
       });
       if (failed.count !== 1) return;

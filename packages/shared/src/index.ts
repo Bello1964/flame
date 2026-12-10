@@ -9,3 +9,4 @@ export * from './reporting.js';
 export * from './membership.js';
 export * from './nuprc.js';
 export * from './site-pages.js';
+export * from './enquiries.js';

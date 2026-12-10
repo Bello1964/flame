@@ -39,6 +39,14 @@ const envSchema = z
     RESEND_API_KEY: optionalSetting,
     /** Sender address, e.g. "Flame <invitations@your-verified-domain>". Required with Resend. */
     EMAIL_FROM: optionalSetting,
+    /**
+     * Where new contact-form enquiries are announced (the product owner's address). Kept
+     * in configuration, never in code. Without it enquiries are stored but nobody is told.
+     */
+    ENQUIRY_NOTIFY_EMAIL: z.preprocess(
+      (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+      z.string().trim().toLowerCase().pipe(z.email()).optional(),
+    ),
   })
   .superRefine((env, ctx) => {
     // With redirects on, every browser is on PUBLIC_ORIGIN, so the CSRF check and email links
@@ -124,6 +132,14 @@ export interface AppConfig {
     maxPerAccount: number;
   };
   email: EmailConfig;
+  enquiries: {
+    /** Address told about each new enquiry; null when not configured. */
+    notifyEmail: string | null;
+    /** Contact-form limits: per client IP, and per sender address (receipts sent). */
+    rateLimit: { windowMs: number; maxPerIp: number; maxPerEmail: number };
+    /** Receipts to senders per rolling hour, all addresses together. */
+    maxReceiptsPerHour: number;
+  };
 }
 
 export function toAppConfig(env: Env): AppConfig {
@@ -151,5 +167,10 @@ export function toAppConfig(env: Env): AppConfig {
       env.RESEND_API_KEY && env.EMAIL_FROM
         ? { mode: 'resend', apiKey: env.RESEND_API_KEY, from: env.EMAIL_FROM }
         : { mode: 'dev-mailbox' },
+    enquiries: {
+      notifyEmail: env.ENQUIRY_NOTIFY_EMAIL ?? null,
+      rateLimit: { windowMs: 3_600_000, maxPerIp: 5, maxPerEmail: 3 },
+      maxReceiptsPerHour: 50,
+    },
   };
 }

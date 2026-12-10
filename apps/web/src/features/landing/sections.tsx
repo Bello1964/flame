@@ -9,7 +9,7 @@ import { DisplayHeading, Eyebrow } from './editorial';
 import { Reveal } from './reveal';
 import { GHOST_ON_DARK, WRAP } from './styles';
 import { cn } from '@/lib/utils';
-import { CONTACT_EMAIL, PRODUCT_NAME } from '@/lib/brand';
+import { PRODUCT_NAME } from '@/lib/brand';
 import { PRODUCT_PAGES } from '@flame/shared';
 
 /*
@@ -515,10 +515,10 @@ export function ClosingCta() {
           <div className="mt-10 flex flex-wrap gap-3">
             <PrimaryAction />
             <Button asChild size="lg" variant="outline" className={GHOST_ON_DARK}>
-              <a href={`mailto:${CONTACT_EMAIL}?subject=Flame`}>
+              <Link to="/contact">
                 <Mail aria-hidden />
                 Talk to us
-              </a>
+              </Link>
             </Button>
           </div>
         </Reveal>
@@ -561,6 +561,26 @@ export function LandingFooter() {
             <li>
               <Link to="/docs" className={FOOTER_LINK}>
                 API reference
+              </Link>
+            </li>
+            <li>
+              <Link to="/contact" className={FOOTER_LINK}>
+                Contact
+              </Link>
+            </li>
+            <li>
+              <Link to="/about" className={FOOTER_LINK}>
+                About
+              </Link>
+            </li>
+            <li>
+              <Link to="/privacy" className={FOOTER_LINK}>
+                Privacy
+              </Link>
+            </li>
+            <li>
+              <Link to="/terms" className={FOOTER_LINK}>
+                Terms
               </Link>
             </li>
           </ul>

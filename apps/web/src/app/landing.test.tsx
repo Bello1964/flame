@@ -30,10 +30,11 @@ describe('the landing page', () => {
     ).toBeInTheDocument();
     const signIn = screen.getAllByRole('link', { name: /sign in/i });
     expect(signIn[0]).toHaveAttribute('href', '/login');
-    expect(screen.getAllByRole('link', { name: /talk to us/i })[0]).toHaveAttribute(
-      'href',
-      'mailto:bahoodade33@gmail.com?subject=Flame',
-    );
+    // Contact goes through the form; no email address is published on the page.
+    for (const link of screen.getAllByRole('link', { name: /talk to us/i })) {
+      expect(link).toHaveAttribute('href', '/contact');
+    }
+    expect(document.body.innerHTML).not.toMatch(/mailto:/);
     expect(screen.queryByRole('link', { name: /^open/i })).not.toBeInTheDocument();
   });
 

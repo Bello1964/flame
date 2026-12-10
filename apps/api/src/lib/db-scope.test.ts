@@ -218,6 +218,8 @@ const APPROVED_SYSTEM_SCOPE_CALLS: Record<string, string[]> = {
   'modules/email/email-worker.ts': ['email-worker'],
   'modules/methodology/methodology.routes.ts': ['platform-admin'],
   'modules/organisations/invitations.routes.ts': ['invitation-link'],
+  'modules/enquiries/enquiries.routes.ts': ['enquiry-form', 'platform-admin'],
+  'modules/enquiries/retention-job.ts': ['enquiry-retention'],
   'modules/platform-admin/platform-admin.routes.ts': ['platform-admin'],
 };
 

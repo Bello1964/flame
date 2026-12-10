@@ -29,6 +29,12 @@ describe('server page list (classifySitePage)', () => {
     expect(classifySitePage('/login')).toBe('unlisted');
     expect(classifySitePage('/o/x/facilities')).toBe('app');
     expect(classifySitePage('/account')).toBe('app');
+    expect(classifySitePage('/contact')).toBe('public');
+    for (const draft of ['/about', '/privacy', '/terms']) {
+      expect(classifySitePage(draft), draft).toBe('unlisted');
+    }
+    expect(classifySitePage('/admin/enquiries')).toBe('app');
+    expect(classifySitePage('/admin/enquiries/x')).toBe('app');
     expect(classifySitePage('/apple')).toBe('unknown');
     expect(classifySitePage('/invite/a/b')).toBe('unknown');
   });

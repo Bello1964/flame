@@ -4,6 +4,8 @@ import path from 'node:path';
 import express, { Router, type RequestHandler } from 'express';
 import {
   classifySitePage,
+  CONTACT_PATH,
+  DRAFT_PAGES,
   methodologyEditionMeta,
   PRODUCT_PAGES,
   SITE_NAME,
@@ -80,8 +82,23 @@ async function pageHead(
   if (kind === 'unknown') return notFound;
   if (kind === 'app') return { head: { ...plain, canonicalPath: null }, found: true };
   if (kind === 'unlisted') {
-    const meta = pathname === '/login' ? SITE_PAGE_META.login : plain;
+    const draft = DRAFT_PAGES.find((page) => page.path === pathname);
+    const meta = draft
+      ? SITE_PAGE_META[draft.meta]
+      : pathname === '/login'
+        ? SITE_PAGE_META.login
+        : plain;
     return { head: { ...meta, canonicalPath: null }, found: true };
+  }
+  if (pathname === CONTACT_PATH) {
+    return {
+      head: {
+        ...SITE_PAGE_META.contact,
+        canonicalPath: pathname,
+        breadcrumbs: [HOME_CRUMB, { name: 'Contact', path: pathname }],
+      },
+      found: true,
+    };
   }
   if (pathname === '/')
     return { head: { ...SITE_PAGE_META.home, canonicalPath: '/' }, found: true };

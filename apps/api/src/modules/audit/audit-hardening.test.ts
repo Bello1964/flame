@@ -185,6 +185,9 @@ const EXPECTED_APP_PRIVILEGES: Record<string, string[]> = {
   calculations: ['INSERT', 'SELECT', 'UPDATE'],
   // Milestone 6: delivered rows are kept (their links erased), never deleted.
   email_outbox: ['INSERT', 'SELECT', 'UPDATE'],
+  // SEO C2: contact-form enquiries are deleted after ENQUIRY_RETENTION_MONTHS by the
+  // retention job; UPDATE only records the first read (a trigger freezes the content).
+  enquiries: CRUD,
   facilities: CRUD,
   flare_efficiencies: ['INSERT', 'SELECT', 'UPDATE'],
   flare_sources: CRUD,

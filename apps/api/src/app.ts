@@ -46,6 +46,11 @@ import { MembersService } from './modules/organisations/members.service.js';
 import { platformAdminRouter } from './modules/platform-admin/platform-admin.routes.js';
 import { PlatformAdminService } from './modules/platform-admin/platform-admin.service.js';
 import { devMailboxRouter } from './modules/email/dev-mailbox.routes.js';
+import {
+  adminEnquiriesRouter,
+  publicEnquiriesRouter,
+} from './modules/enquiries/enquiries.routes.js';
+import { EnquiriesService } from './modules/enquiries/enquiries.service.js';
 import { buildOpenApiDocument } from './docs/openapi.js';
 
 export interface AppDependencies {
@@ -56,6 +61,8 @@ export interface AppDependencies {
   checkDatabase?: DatabaseCheck;
   /** Built web app to serve from this origin (production); not served when omitted. */
   webAppDir?: string;
+  /** Shared with the retention job in server.ts; built here when omitted. */
+  enquiries?: EnquiriesService;
 }
 
 /**
@@ -73,6 +80,11 @@ export function createApp({
   config,
   checkDatabase,
   webAppDir,
+  enquiries = new EnquiriesService(prisma, {
+    notifyEmail: config.enquiries.notifyEmail,
+    webOrigin: config.webOrigin,
+    maxReceiptsPerHour: config.enquiries.maxReceiptsPerHour,
+  }),
 }: AppDependencies): Express {
   const app = express();
 
@@ -172,6 +184,9 @@ export function createApp({
   // The signed-in user's own name and password.
   app.use(`${API}/account`, accountRouter(account, signInLimiters));
 
+  // The public contact form.
+  app.use(`${API}/enquiries`, publicEnquiriesRouter(enquiries, config));
+
   // Public invitation links: lookup, accept and decline (token in the body).
   app.use(
     `${API}/invitations`,
@@ -187,7 +202,9 @@ export function createApp({
   // Published methodology editions are public; drafts and approval are platform-level.
   app.use(`${API}/methodology`, methodologyPublicRouter(methodology));
   app.use(`${API}/admin/methodology`, methodologyAdminRouter(methodology));
-  // Organisations, owner invitations and Platform Administrators (no tenant data).
+  // Contact-form enquiries, then organisations, owner invitations and Platform
+  // Administrators (no tenant data).
+  app.use(`${API}/admin/enquiries`, adminEnquiriesRouter(enquiries));
   app.use(`${API}/admin`, platformAdminRouter(platformAdmin));
 
   // Organisation-scoped API: auth → verified membership → per-route permission.

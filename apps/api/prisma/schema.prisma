@@ -35,9 +35,10 @@ model User {
   createdAt       DateTime   @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime   @updatedAt @db.Timestamptz(3)
 
-  memberships Membership[]
-  sessions    Session[]
-  auditLogs   AuditLog[]
+  memberships   Membership[]
+  sessions      Session[]
+  auditLogs     AuditLog[]
+  readEnquiries Enquiry[]    @relation("EnquiryReadBy")
 
   createdFacilities   Facility[]    @relation("FacilityCreatedBy")
   createdAssets       Asset[]       @relation("AssetCreatedBy")
@@ -272,6 +273,10 @@ enum EmailTemplate {
   PASSWORD_RESET
   /// Notice to the account owner that their password was changed (no link).
   PASSWORD_CHANGED
+  /// A new contact-form enquiry, to the address in ENQUIRY_NOTIFY_EMAIL.
+  ENQUIRY_NOTIFICATION
+  /// Receipt to the person who sent an enquiry.
+  ENQUIRY_RECEIVED
 }
 
 enum EmailStatus {
@@ -315,15 +320,20 @@ model EmailOutbox {
   invitationId      String?         @db.Uuid
   /// The reset link this email carries; it is not sent once that link is no longer usable.
   passwordResetId   String?         @db.Uuid
+  /// The enquiry this email is about. Its payload holds the sender's details until it is
+  /// sent (then erased); cleared when the enquiry is deleted after its retention period.
+  enquiryId         String?         @db.Uuid
   createdAt         DateTime        @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime        @updatedAt @db.Timestamptz(3)
 
   invitation    Invitation?    @relation(fields: [invitationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   passwordReset PasswordReset? @relation(fields: [passwordResetId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  enquiry       Enquiry?       @relation(fields: [enquiryId], references: [id], onDelete: SetNull, onUpdate: Restrict)
 
   @@index([status, nextAttemptAt])
   @@index([invitationId])
   @@index([passwordResetId])
+  @@index([enquiryId])
   @@map("email_outbox")
 }
 
@@ -1059,4 +1069,32 @@ model IssuedReport {
   @@unique([organisationId, kind, periodKey, version])
   @@index([organisationId, kind, periodKey])
   @@map("issued_reports")
+}
+
+/// A message from the public contact form (ARCHITECTURAL_WORKFLOW.md §7.4). Platform-level:
+/// no organisation; readable only in system scope (Row-Level Security). Deleted, with its
+/// emails' content, by the daily retention job once deleteAfter has passed.
+model Enquiry {
+  id                   String    @id @default(uuid(7)) @db.Uuid
+  name                 String    @db.VarChar(200)
+  email                String    @db.VarChar(320)
+  organisation         String    @db.VarChar(200)
+  jobTitle             String?   @db.VarChar(200)
+  phone                String?   @db.VarChar(40)
+  message              String    @db.VarChar(5000)
+  /// Version of the privacy notice the sender agreed to (PRIVACY_NOTICE_VERSION).
+  privacyNoticeVersion String    @db.VarChar(40)
+  createdAt            DateTime  @default(now()) @db.Timestamptz(3)
+  /// Retention: createdAt + 24 months, set when the enquiry is stored.
+  deleteAfter          DateTime  @db.Timestamptz(3)
+  /// First opened by a Platform Administrator.
+  readAt               DateTime? @db.Timestamptz(3)
+  readById             String?   @db.Uuid
+
+  readBy User?         @relation("EnquiryReadBy", fields: [readById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  emails EmailOutbox[]
+
+  @@index([createdAt])
+  @@index([deleteAfter])
+  @@map("enquiries")
 }

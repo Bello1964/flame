@@ -21,7 +21,7 @@ import {
 } from './platform-admin.schemas.js';
 
 /** Platform-level operations only; grants no access to any organisation's data. */
-const requirePlatformAdmin: RequestHandler = (req, _res, next) => {
+export const requirePlatformAdmin: RequestHandler = (req, _res, next) => {
   if (!req.auth?.isPlatformAdmin) {
     next(forbidden('Only Platform Administrators can do this'));
     return;
