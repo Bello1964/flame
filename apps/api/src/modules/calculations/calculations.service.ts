@@ -1,17 +1,25 @@
 import {
-  CALCULATION_BLOCKED_CODE,
   CALCULATION_COMMENT_REQUIRED,
+  CALCULATION_CHANGED_CODE,
+  RECORD_INCOMPLETE_CODE,
   SEPARATION_OF_DUTIES_CODE,
   type CalculationAction,
-  type CalculationBlockedDetails,
   type CalculationDto,
+  type CalculationPreviewDto,
+  type CalculationRoute,
+  type EfficiencySource,
+  type RecordIncompleteDetails,
+  type CalculationBasis,
+  type CalculationChangedDetails,
   type CalculationEventDto,
   type CalculationStepDto,
 } from '@flame/shared';
 import type {
+  ActivityRecord,
   ActivityType,
   CalculationEventType,
   CalculationStatus,
+  GasComposition,
   Prisma,
   PrismaClient,
 } from '../../generated/prisma/client.js';
@@ -30,12 +38,11 @@ import {
   calculationSeparationNote,
   type CalculationInvolvement,
 } from './calculation.rules.js';
-import type { CalculationListQuery, RunInput } from './calculations.schemas.js';
+import type { CalculationListQuery } from './calculations.schemas.js';
 import { calculate, ENGINE_VERSION, EngineError, type EngineEfficiency } from './engine.js';
 import { componentsOf, coveringRecord } from './inputs.service.js';
 
 const FLARING: ActivityType[] = ['ROUTINE_FLARING', 'NON_ROUTINE_FLARING', 'EMERGENCY_FLARING'];
-const OPEN: CalculationStatus[] = ['CALCULATED', 'SUBMITTED', 'UNDER_REVIEW', 'AWAITING_APPROVAL'];
 
 const include = {
   activityRecord: {
@@ -93,15 +100,39 @@ function refusalError(r: Refusal): AppError {
   return conflict(r.message);
 }
 
-function blocked(missing: string[]): AppError {
-  const details: CalculationBlockedDetails = { missing };
+export function calculationChanged(forwarded: CalculationBasis, now: CalculationBasis): AppError {
+  const details: CalculationChangedDetails = { forwarded, now };
   return new AppError(
     409,
-    CALCULATION_BLOCKED_CODE,
-    'This calculation can’t run until the inputs it needs are available',
+    CALCULATION_CHANGED_CODE,
+    'The calculation has changed since this record was forwarded for approval: return it so the change is reviewed',
     details,
   );
 }
+
+export function incomplete(missing: string[]): AppError {
+  const details: RecordIncompleteDetails = { missing };
+  return new AppError(
+    409,
+    RECORD_INCOMPLETE_CODE,
+    'This record is missing what its emissions calculation needs',
+    details,
+  );
+}
+
+interface Planned {
+  record: ActivityRecord;
+  route: CalculationRoute;
+  edition: NonNullable<Awaited<ReturnType<MethodologyService['current']>>>;
+  efficiencySource: EfficiencySource | null;
+  efficiencyId: string | null;
+  composition: GasComposition;
+  result: ReturnType<typeof calculate>;
+  qualityReasons: string[];
+  inputs: Record<string, unknown>;
+}
+
+type Plan = { missing: string[]; planned?: undefined } | { missing: []; planned: Planned };
 
 const ROUTE_LABEL = {
   COMPOSITION_FLARING: 'Flaring, measured gas composition',
@@ -120,288 +151,367 @@ export class CalculationsService {
     private readonly methodology: MethodologyService,
   ) {}
 
-  async run(caller: Caller, activityRecordId: string, input: RunInput): Promise<CalculationDto> {
-    const org = caller.organisationId;
-    const id = await this.prisma.$transaction(async (tx) => {
-      // Serialises against the record being revised and against another run.
-      await lockRecord(tx, org, activityRecordId);
-      const record = await tx.activityRecord.findFirst({
-        where: { id: activityRecordId, organisationId: org },
-        include: { flareSource: { select: { id: true, flareService: true } } },
-      });
-      if (!record) throw notFound('Activity record not found');
-      if (record.status !== 'APPROVED') {
-        throw conflict('Only approved activity records can be calculated');
-      }
-      if (record.activityType === 'OTHER_RELEASE') {
-        throw fieldError('route', 'No approved methodology covers other gas releases yet');
-      }
-      const flaring = FLARING.includes(record.activityType);
-      if (flaring === (input.route === 'COMPOSITION_VENTING')) {
-        throw fieldError(
-          'route',
-          flaring ? 'Flaring records use a flaring route' : 'Venting records use the venting route',
-        );
-      }
-      const open = await tx.calculation.findFirst({
-        where: { organisationId: org, activityRecordId, status: { in: OPEN } },
-        select: { version: true },
-      });
-      if (open) {
-        throw conflict(
-          `Calculation version ${String(open.version)} is still in progress; finish or discard it first`,
-        );
-      }
-
-      const edition = await this.methodology.current(tx);
-      const missing: string[] = [];
-      if (!edition) {
-        missing.push('An approved methodology edition (a Platform Administrator must approve one)');
-      }
-
-      const volume = record.standardVolumeMmscf ?? record.derivedVolumeMmscf;
-      const volumeOrigin =
-        record.standardVolumeMmscf !== null
-          ? 'Activity record: total volume, standardised to 15 °C and 101.325 kPa'
-          : 'Activity record: derived volume (rate × operating hours ÷ 24), standardised to 15 °C and 101.325 kPa';
-      if (volume === null) {
-        missing.push(
-          'A volume on the activity record (a total volume, or a rate with actual operating hours)',
-        );
-      }
-
-      const period = `${isoDateOf(record.periodStart)} to ${isoDateOf(record.periodEnd)}`;
-      let composition = null;
-      if (input.route !== 'IPCC_REFERENCE_FLARING') {
-        const found = await coveringRecord(
-          (where) =>
-            tx.gasComposition.findMany({
-              where: {
-                organisationId: org,
-                flareSourceId: record.flareSourceId,
-                status: 'ACTIVE',
-                ...where,
-              },
-              orderBy: [{ validFrom: 'desc' }, { createdAt: 'desc' }],
-            }),
-          record.periodStart,
-          record.periodEnd,
-        );
-        if (found.spansChange) {
-          missing.push(
-            `A single gas analysis for the whole period (${period}): a different analysis starts part-way through`,
-          );
-        } else if (!found.record) {
-          missing.push(
-            `A gas analysis for this flare source valid from ${isoDateOf(record.periodStart)} or earlier`,
-          );
-        }
-        composition = found.spansChange ? null : found.record;
-      }
-
-      let efficiency: EngineEfficiency | undefined;
-      let efficiencyId: string | null = null;
-      if (input.route === 'COMPOSITION_FLARING') {
-        if (input.efficiencySource === 'FLARE_RECORD') {
-          const found = await coveringRecord(
-            (where) =>
-              tx.flareEfficiency.findMany({
-                where: {
-                  organisationId: org,
-                  flareSourceId: record.flareSourceId,
-                  status: 'ACTIVE',
-                  basis: { in: ['MEASURED_TEST', 'VENDOR_SPECIFICATION'] },
-                  ...where,
-                },
-                orderBy: [{ validFrom: 'desc' }, { createdAt: 'desc' }],
-              }),
-            record.periodStart,
-            record.periodEnd,
-          );
-          const e = found.spansChange ? null : found.record;
-          if (found.spansChange) {
-            missing.push(`A single flare efficiency record for the whole period (${period})`);
-          } else if (!e?.uncombustedMethanePercent) {
-            missing.push(
-              `A tested or vendor flare efficiency valid from ${isoDateOf(record.periodStart)} or earlier`,
-            );
-          } else {
-            efficiencyId = e.id;
-            efficiency = {
-              co2ConversionPercent: exact(e.combustionEfficiencyPercent),
-              uncombustedMethanePercent: exact(e.uncombustedMethanePercent),
-              origin: `Flare efficiency (${e.basis === 'MEASURED_TEST' ? 'measured test' : 'vendor specification'}): ${e.sourceReference}`,
-            };
-          }
-        } else if (record.flareSource.flareService === null) {
-          missing.push(
-            'The flare source marked as production or refinery service, so the right default applies',
-          );
-        } else if (edition) {
-          const ch4Key =
-            record.flareSource.flareService === 'REFINERY'
-              ? 'api.ch4_uncombusted_refinery'
-              : 'api.ch4_uncombusted_production';
-          const value = (key: string) => edition.parameters.find((p) => p.key === key)?.value;
-          const co2 = value('api.co2_conversion_default');
-          const ch4 = value(ch4Key);
-          if (!co2 || !ch4) {
-            missing.push('Methodology default efficiency values in the approved edition');
-          } else {
-            efficiency = {
-              co2ConversionPercent: exact(co2),
-              uncombustedMethanePercent: exact(ch4),
-              origin: `Methodology default for ${record.flareSource.flareService === 'REFINERY' ? 'refinery' : 'production'} flares`,
-              parameterKeys: {
-                co2Conversion: 'api.co2_conversion_default',
-                uncombustedMethane: ch4Key,
-              },
-            };
-          }
-        }
-      }
-
-      if (missing.length > 0 || !edition || volume === null) throw blocked(missing);
-
-      const parameters = new Map(
-        edition.parameters.map((p) => [
-          p.key,
-          { value: exact(p.value), unit: p.unit, name: p.name },
-        ]),
-      );
-      let result;
-      try {
-        result = calculate({
-          route: input.route,
-          volumeMmscf: exact(volume),
-          volumeOrigin,
-          ...(composition
-            ? {
-                composition: {
-                  components: componentsOf(composition),
-                  hexanesPlusCarbonNumber: composition.hexanesPlusCarbonNumber
-                    ? exact(composition.hexanesPlusCarbonNumber)
-                    : null,
-                  origin: `Gas analysis ${composition.sampleReference} (sampled ${isoDateOf(composition.sampleDate)})`,
-                },
-              }
-            : {}),
-          ...(efficiency ? { efficiency } : {}),
-          parameters,
-        });
-      } catch (err) {
-        if (err instanceof EngineError) throw blocked([err.message]);
-        throw err;
-      }
-
-      const qualityReasons: string[] = [];
-      if (record.measurementBasis === 'ESTIMATED') {
-        qualityReasons.push('The activity volume is an estimate, not a measurement');
-      }
-      if (input.route === 'IPCC_REFERENCE_FLARING') {
-        qualityReasons.push(
-          'IPCC reference-case factors were used instead of the measured gas composition',
-        );
-      }
-      if (input.efficiencySource === 'METHODOLOGY_DEFAULT') {
-        qualityReasons.push(
-          'The flare efficiency is the methodology default (API Compendium 2009 §4.6), not a test or vendor value',
-        );
-      }
-
-      const latest = await tx.calculation.aggregate({
-        where: { organisationId: org, activityRecordId },
-        _max: { version: true },
-      });
-      const usedParameters = edition.parameters
-        .filter((p) => result.parametersUsed.includes(p.key))
-        .map(toParameterDto);
-      const created = await tx.calculation.create({
-        data: {
-          organisationId: org,
-          activityRecordId,
-          flareSourceId: record.flareSourceId,
-          version: (latest._max.version ?? 0) + 1,
-          route: input.route,
-          editionId: edition.id,
-          efficiencySource: input.efficiencySource ?? null,
-          flareEfficiencyId: efficiencyId,
-          gasCompositionId: composition?.id ?? null,
-          fallbackReason: input.fallbackReason ?? null,
-          notes: input.notes ?? null,
-          inputs: {
-            route: ROUTE_LABEL[input.route],
-            activity: {
-              id: record.id,
-              activityType: record.activityType,
-              periodStart: isoDateOf(record.periodStart),
-              periodEnd: isoDateOf(record.periodEnd),
-              measurementBasis: record.measurementBasis,
-              volumeMmscf: exact(volume),
-              volumeOrigin,
-              conversionVersion: record.conversionVersion,
-            },
-            composition: composition
-              ? {
-                  id: composition.id,
-                  sampleReference: composition.sampleReference,
-                  sampleDate: isoDateOf(composition.sampleDate),
-                  validFrom: isoDateOf(composition.validFrom),
-                  components: componentsOf(composition),
-                  hexanesPlusCarbonNumber: composition.hexanesPlusCarbonNumber
-                    ? exact(composition.hexanesPlusCarbonNumber)
-                    : null,
-                }
-              : null,
-            efficiency: efficiency
-              ? {
-                  id: efficiencyId,
-                  co2ConversionPercent: efficiency.co2ConversionPercent,
-                  uncombustedMethanePercent: efficiency.uncombustedMethanePercent,
-                  origin: efficiency.origin,
-                }
-              : null,
-            edition: {
-              id: edition.id,
-              code: edition.code,
-              edition: edition.edition,
-              title: edition.title,
-            },
-            parameters: usedParameters,
-          } as unknown as Prisma.InputJsonValue,
-          steps: result.steps as unknown as Prisma.InputJsonValue,
-          engineVersion: ENGINE_VERSION,
-          volumeM3: result.volumeM3,
-          co2Tonnes: result.co2Tonnes,
-          ch4Tonnes: result.ch4Tonnes,
-          n2oTonnes: result.n2oTonnes,
-          co2eTonnes: result.co2eTonnes,
-          dataQuality: qualityReasons.length > 0 ? 'ESTIMATED' : 'MEASURED_BASIS',
-          qualityReasons,
-          createdById: caller.userId,
-          updatedById: caller.userId,
-        },
-      });
-      await this.addEvent(
-        tx,
-        org,
-        created.id,
-        'CALCULATED',
-        null,
-        'CALCULATED',
-        caller.userId,
-        input.notes ?? null,
-      );
-      await this.audit(tx, caller, 'calculation.created', created.id, {
-        activityRecordId,
-        version: created.version,
-        route: input.route,
-        editionId: edition.id,
-        co2eTonnes: result.co2eTonnes,
-      });
-      return created.id;
+  /**
+   * Works out the calculation an activity record would get if it were approved now
+   * (§8.1): the route from its activity type, its volume, the gas analysis and flare
+   * efficiency on file for its flare source (else the methodology default), and the
+   * approved edition, then runs the engine. Returns everything that is missing instead,
+   * in words; nothing is ever assumed.
+   */
+  private async plan(db: Db, organisationId: string, recordId: string): Promise<Plan> {
+    const record = await db.activityRecord.findFirst({
+      where: { id: recordId, organisationId },
+      include: { flareSource: { select: { flareService: true } } },
     });
-    return this.get(org, caller, id);
+    if (!record) throw notFound('Activity record not found');
+    if (record.activityType === 'OTHER_RELEASE') {
+      return {
+        missing: [
+          'An approved methodology for other gas releases: only flaring and venting can be calculated',
+        ],
+      };
+    }
+    const route: CalculationRoute = FLARING.includes(record.activityType)
+      ? 'COMPOSITION_FLARING'
+      : 'COMPOSITION_VENTING';
+
+    const edition = await this.methodology.current(db);
+    const missing: string[] = [];
+    if (!edition) {
+      missing.push('An approved methodology edition (a Platform Administrator must approve one)');
+    }
+
+    const volume = record.standardVolumeMmscf ?? record.derivedVolumeMmscf;
+    const volumeOrigin =
+      record.standardVolumeMmscf !== null
+        ? 'Activity record: total volume, standardised to 15 °C and 101.325 kPa'
+        : 'Activity record: derived volume (rate × operating hours ÷ 24), standardised to 15 °C and 101.325 kPa';
+    if (volume === null) {
+      missing.push(
+        'A volume on the activity record (a total volume, or a rate with actual operating hours)',
+      );
+    }
+
+    const period = `${isoDateOf(record.periodStart)} to ${isoDateOf(record.periodEnd)}`;
+    const foundComposition = await coveringRecord(
+      (where) =>
+        db.gasComposition.findMany({
+          where: {
+            organisationId,
+            flareSourceId: record.flareSourceId,
+            status: 'ACTIVE',
+            ...where,
+          },
+          orderBy: [{ validFrom: 'desc' }, { createdAt: 'desc' }],
+        }),
+      record.periodStart,
+      record.periodEnd,
+    );
+    if (foundComposition.spansChange) {
+      missing.push(
+        `A single gas analysis for the whole period (${period}): a different analysis starts part-way through`,
+      );
+    } else if (!foundComposition.record) {
+      missing.push(
+        `A gas analysis for this flare source valid from ${isoDateOf(record.periodStart)} or earlier`,
+      );
+    }
+    const composition = foundComposition.spansChange ? null : foundComposition.record;
+
+    // Flaring: the flare's own tested or vendor efficiency when one covers the period,
+    // otherwise the methodology default for its service (production or refinery).
+    let efficiency: EngineEfficiency | undefined;
+    let efficiencySource: EfficiencySource | null = null;
+    let efficiencyId: string | null = null;
+    if (route === 'COMPOSITION_FLARING') {
+      const found = await coveringRecord(
+        (where) =>
+          db.flareEfficiency.findMany({
+            where: {
+              organisationId,
+              flareSourceId: record.flareSourceId,
+              status: 'ACTIVE',
+              basis: { in: ['MEASURED_TEST', 'VENDOR_SPECIFICATION'] },
+              ...where,
+            },
+            orderBy: [{ validFrom: 'desc' }, { createdAt: 'desc' }],
+          }),
+        record.periodStart,
+        record.periodEnd,
+      );
+      if (found.spansChange) {
+        missing.push(
+          `A single flare efficiency record for the whole period (${period}): a different one starts part-way through`,
+        );
+      } else if (found.record) {
+        const e = found.record;
+        if (!e.uncombustedMethanePercent) {
+          missing.push(
+            `The uncombusted methane percentage on the flare efficiency record ${e.sourceReference}`,
+          );
+        } else {
+          efficiencySource = 'FLARE_RECORD';
+          efficiencyId = e.id;
+          efficiency = {
+            co2ConversionPercent: exact(e.combustionEfficiencyPercent),
+            uncombustedMethanePercent: exact(e.uncombustedMethanePercent),
+            origin: `Flare efficiency (${e.basis === 'MEASURED_TEST' ? 'measured test' : 'vendor specification'}): ${e.sourceReference}`,
+          };
+        }
+      } else if (record.flareSource.flareService === null) {
+        missing.push(
+          'The flare source marked as production or refinery service, so the right default efficiency applies',
+        );
+      } else if (edition) {
+        const ch4Key =
+          record.flareSource.flareService === 'REFINERY'
+            ? 'api.ch4_uncombusted_refinery'
+            : 'api.ch4_uncombusted_production';
+        const value = (key: string) => edition.parameters.find((p) => p.key === key)?.value;
+        const co2 = value('api.co2_conversion_default');
+        const ch4 = value(ch4Key);
+        if (!co2 || !ch4) {
+          missing.push('Methodology default efficiency values in the approved edition');
+        } else {
+          efficiencySource = 'METHODOLOGY_DEFAULT';
+          efficiency = {
+            co2ConversionPercent: exact(co2),
+            uncombustedMethanePercent: exact(ch4),
+            origin: `Methodology default for ${record.flareSource.flareService === 'REFINERY' ? 'refinery' : 'production'} flares`,
+            parameterKeys: {
+              co2Conversion: 'api.co2_conversion_default',
+              uncombustedMethane: ch4Key,
+            },
+          };
+        }
+      }
+    }
+
+    if (missing.length > 0 || !edition || volume === null || !composition) {
+      return { missing };
+    }
+
+    const parameters = new Map(
+      edition.parameters.map((p) => [p.key, { value: exact(p.value), unit: p.unit, name: p.name }]),
+    );
+    let result;
+    try {
+      result = calculate({
+        route,
+        volumeMmscf: exact(volume),
+        volumeOrigin,
+        composition: {
+          components: componentsOf(composition),
+          hexanesPlusCarbonNumber: composition.hexanesPlusCarbonNumber
+            ? exact(composition.hexanesPlusCarbonNumber)
+            : null,
+          origin: `Gas analysis ${composition.sampleReference} (sampled ${isoDateOf(composition.sampleDate)})`,
+        },
+        ...(efficiency ? { efficiency } : {}),
+        parameters,
+      });
+    } catch (err) {
+      if (err instanceof EngineError) return { missing: [err.message] };
+      throw err;
+    }
+
+    const qualityReasons: string[] = [];
+    if (record.measurementBasis === 'ESTIMATED') {
+      qualityReasons.push('The activity volume is an estimate, not a measurement');
+    }
+    if (efficiencySource === 'METHODOLOGY_DEFAULT') {
+      qualityReasons.push(
+        'The flare efficiency is the methodology default (API Compendium 2009 §4.6), not a test or vendor value',
+      );
+    }
+    const usedParameters = edition.parameters
+      .filter((p) => result.parametersUsed.includes(p.key))
+      .map(toParameterDto);
+
+    return {
+      missing: [],
+      planned: {
+        record,
+        route,
+        edition,
+        efficiencySource,
+        efficiencyId,
+        composition,
+        result,
+        qualityReasons,
+        inputs: {
+          route: ROUTE_LABEL[route],
+          activity: {
+            id: record.id,
+            activityType: record.activityType,
+            periodStart: isoDateOf(record.periodStart),
+            periodEnd: isoDateOf(record.periodEnd),
+            measurementBasis: record.measurementBasis,
+            volumeMmscf: exact(volume),
+            volumeOrigin,
+            conversionVersion: record.conversionVersion,
+          },
+          composition: {
+            id: composition.id,
+            sampleReference: composition.sampleReference,
+            sampleDate: isoDateOf(composition.sampleDate),
+            validFrom: isoDateOf(composition.validFrom),
+            components: componentsOf(composition),
+            hexanesPlusCarbonNumber: composition.hexanesPlusCarbonNumber
+              ? exact(composition.hexanesPlusCarbonNumber)
+              : null,
+          },
+          efficiency: efficiency
+            ? {
+                id: efficiencyId,
+                co2ConversionPercent: efficiency.co2ConversionPercent,
+                uncombustedMethanePercent: efficiency.uncombustedMethanePercent,
+                origin: efficiency.origin,
+              }
+            : null,
+          edition: {
+            id: edition.id,
+            code: edition.code,
+            edition: edition.edition,
+            title: edition.title,
+          },
+          parameters: usedParameters,
+        },
+      },
+    };
+  }
+
+  /** What an activity record still needs before it can be submitted or approved. */
+  /**
+   * What the record's calculation still needs, or (when nothing is missing) what it rests
+   * on: the basis stored when the record is forwarded and compared at approval.
+   */
+  async check(
+    db: Db,
+    organisationId: string,
+    recordId: string,
+  ): Promise<{ missing: string[]; basis: CalculationBasis | null }> {
+    const { missing, planned } = await this.plan(db, organisationId, recordId);
+    if (!planned) return { missing, basis: null };
+    return {
+      missing: [],
+      basis: {
+        route: planned.route,
+        editionId: planned.edition.id,
+        gasCompositionId: planned.composition.id,
+        flareEfficiencyId: planned.efficiencyId,
+        efficiencySource: planned.efficiencySource,
+        co2eTonnes: planned.result.co2eTonnes,
+      },
+    };
+  }
+
+  /**
+   * GET /activity-records/:id/calculation-preview: the calculation the record would get if
+   * it were approved now, or what is still missing. Worked out afresh; never stored.
+   */
+  async preview(organisationId: string, recordId: string): Promise<CalculationPreviewDto> {
+    const { missing, planned } = await this.plan(this.prisma, organisationId, recordId);
+    if (!planned) return { ready: false, missing };
+    const { result, edition } = planned;
+    const param = (key: string) => edition.parameters.find((p) => p.key === key);
+    const gwp = (key: string) => {
+      const p = param(key);
+      return p ? exact(p.value) : null;
+    };
+    return {
+      ready: true,
+      route: planned.route,
+      efficiencySource: planned.efficiencySource,
+      edition: {
+        id: edition.id,
+        code: edition.code,
+        edition: edition.edition,
+        title: edition.title,
+      },
+      gasCompositionId: planned.composition.id,
+      flareEfficiencyId: planned.efficiencyId,
+      volumeM3: result.volumeM3,
+      results: {
+        co2Tonnes: result.co2Tonnes,
+        ch4Tonnes: result.ch4Tonnes,
+        n2oTonnes: result.n2oTonnes,
+        co2eTonnes: result.co2eTonnes,
+        gwp: {
+          co2: gwp('gwp.co2') ?? '',
+          ch4: gwp('gwp.ch4') ?? '',
+          n2o: planned.route === 'COMPOSITION_VENTING' ? null : gwp('gwp.n2o'),
+          source: param('gwp.ch4')?.sourceDocument ?? '',
+        },
+      },
+      steps: result.steps,
+      dataQuality: planned.qualityReasons.length > 0 ? 'ESTIMATED' : 'MEASURED_BASIS',
+      qualityReasons: planned.qualityReasons,
+    };
+  }
+
+  /**
+   * Creates the calculation of an activity record in the step that approves it (§7.1,
+   * §8.1), inside the approval's transaction and after the record is marked approved:
+   * approved at the same moment, by the same person, covered by the record's three-person
+   * review. Refuses with 409 RECORD_INCOMPLETE when anything is missing, which rolls the
+   * approval back. The database checks both halves (calculations_guard and the deferred
+   * activity_records_approved_with_calculation trigger).
+   */
+  async createWithApproval(
+    tx: Prisma.TransactionClient,
+    caller: Caller,
+    activityRecordId: string,
+    approvedAt: Date,
+  ): Promise<void> {
+    const org = caller.organisationId;
+    const { missing, planned } = await this.plan(tx, org, activityRecordId);
+    if (!planned) throw incomplete(missing);
+    const { record, result, edition } = planned;
+    const latest = await tx.calculation.aggregate({
+      where: { organisationId: org, activityRecordId },
+      _max: { version: true },
+    });
+    const created = await tx.calculation.create({
+      data: {
+        organisationId: org,
+        activityRecordId,
+        flareSourceId: record.flareSourceId,
+        version: (latest._max.version ?? 0) + 1,
+        route: planned.route,
+        editionId: edition.id,
+        efficiencySource: planned.efficiencySource,
+        flareEfficiencyId: planned.efficiencyId,
+        gasCompositionId: planned.composition.id,
+        inputs: planned.inputs as unknown as Prisma.InputJsonValue,
+        steps: result.steps as unknown as Prisma.InputJsonValue,
+        engineVersion: ENGINE_VERSION,
+        volumeM3: result.volumeM3,
+        co2Tonnes: result.co2Tonnes,
+        ch4Tonnes: result.ch4Tonnes,
+        n2oTonnes: result.n2oTonnes,
+        co2eTonnes: result.co2eTonnes,
+        dataQuality: planned.qualityReasons.length > 0 ? 'ESTIMATED' : 'MEASURED_BASIS',
+        qualityReasons: planned.qualityReasons,
+        status: 'APPROVED',
+        approvedWithRecord: true,
+        approvedAt,
+        approvedById: caller.userId,
+        createdById: caller.userId,
+        updatedById: caller.userId,
+      },
+    });
+    await this.addEvent(tx, org, created.id, 'APPROVED', null, 'APPROVED', caller.userId, null, {
+      approvedWithRecord: true,
+    });
+    await this.audit(tx, caller, 'calculation.approved_with_record', created.id, {
+      activityRecordId,
+      version: created.version,
+      route: planned.route,
+      editionId: edition.id,
+      efficiencySource: planned.efficiencySource,
+      co2eTonnes: result.co2eTonnes,
+    });
   }
 
   async listForRecord(organisationId: string, viewer: Viewer, activityRecordId: string) {
@@ -499,7 +609,7 @@ export class CalculationsService {
         });
         if (record?.status !== 'APPROVED') {
           throw conflict(
-            'The activity record has been revised since this calculation; recalculate it instead',
+            'The activity record has been revised since this calculation; the approved revision has its own calculation',
           );
         }
       }
@@ -675,6 +785,7 @@ export class CalculationsService {
         dataQuality: c.dataQuality,
         qualityReasons: c.qualityReasons as string[],
         status: c.status,
+        approvedWithRecord: c.approvedWithRecord,
         activityRevised: c.activityRecord.status === 'SUPERSEDED',
         submittedAt: c.submittedAt?.toISOString() ?? null,
         claim:

@@ -13,6 +13,8 @@ import {
   prisma,
   resetDatabase,
   type LoggedIn,
+  calculationInputsFor,
+  legacyRecalculation,
 } from '../../test/context.js';
 import type { Role } from '../../generated/prisma/client.js';
 
@@ -350,7 +352,9 @@ describe('removing members', () => {
       name: 'S',
       code: 'S-1',
     });
-    return s.body.data.id as string;
+    const id = s.body.data.id as string;
+    await calculationInputsFor(w.org, id, user.session.user.id);
+    return id;
   }
 
   async function record(source: string, day: string) {
@@ -385,18 +389,18 @@ describe('removing members', () => {
     await step(w.entry.session, claimedRecord, 'submit');
     await step(w.reviewer.session, claimedRecord, 'start-review');
 
-    // An approved record whose calculation is under review by `reviewer`.
+    // An approved record with a recalculation under review by `reviewer` (legacy data:
+    // calculations are now approved with their record, §8.1).
     const approved = await record(source, '2026-03-02');
     await step(w.entry.session, approved, 'submit');
     await step(reviewer2.session, approved, 'start-review');
     await step(reviewer2.session, approved, 'forward');
     await step(w.approver.session, approved, 'approve');
-    const calc = await post(w.entry.session, `${approved}/calculations`, {
-      route: 'IPCC_REFERENCE_FLARING',
-      fallbackReason: 'No analysis yet',
+    const withRecord = await prisma.calculation.findFirstOrThrow({
+      where: { activityRecordId: approved.split('/').at(-1) ?? '' },
     });
-    expect(calc.status, JSON.stringify(calc.body)).toBe(201);
-    const calcPath = `${base(w.org)}/calculations/${calc.body.data.id as string}`;
+    const calc = await legacyRecalculation(withRecord.id);
+    const calcPath = `${base(w.org)}/calculations/${calc.id}`;
     await step(w.entry.session, calcPath, 'submit');
     await step(w.reviewer.session, calcPath, 'start-review');
 

@@ -317,8 +317,8 @@ export function CalculationPage() {
         {c.activityRevised && (
           <p className="flex items-start gap-2 rounded-md border border-warning/50 bg-warning/10 p-3 text-sm">
             <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
-            The activity record was revised after this calculation. Recalculate the approved
-            revision; this result is kept for history.
+            The activity record was revised after this calculation. The approved revision carries
+            its own calculation; this result is kept for history.
           </p>
         )}
         {c.claim && (
@@ -328,7 +328,9 @@ export function CalculationPage() {
         )}
         {c.approval && (
           <p className="text-sm text-muted-foreground">
-            Approved by {c.approval.byName} on {formatDateTime(c.approval.at)}.
+            {c.approvedWithRecord
+              ? `Created and approved with its activity record by ${c.approval.byName} on ${formatDateTime(c.approval.at)}; the record’s review covered this calculation.`
+              : `Approved by ${c.approval.byName} on ${formatDateTime(c.approval.at)}.`}
           </p>
         )}
         {c.separationOfDuties && (

@@ -287,7 +287,12 @@ export interface BulkActivityRequest {
 
 export type BulkActivityResult =
   | { id: string; ok: true; status: ActivityRecordStatus }
-  | { id: string; ok: false; error: { code: string; message: string } };
+  | {
+      id: string;
+      ok: false;
+      /** `missing`: for RECORD_INCOMPLETE, what the record's calculation still needs. */
+      error: { code: string; message: string; missing?: string[] };
+    };
 
 /**
  * 409 OVERLAP_BLOCKED: the record overlaps a submitted, under-review, awaiting-approval

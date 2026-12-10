@@ -291,16 +291,6 @@ export const CALCULATION_COMMENT_REQUIRED: readonly CalculationAction[] = [
   'reject',
 ];
 
-/** POST /activity-records/:id/calculations */
-export interface CalculationRunRequest {
-  route: CalculationRoute;
-  /** Composition flaring only. */
-  efficiencySource?: EfficiencySource;
-  /** Required for the IPCC reference-case route. */
-  fallbackReason?: string;
-  notes?: string;
-}
-
 /** One value used in a step, with where it came from. */
 export interface CalculationValueDto {
   symbol: string;
@@ -368,6 +358,11 @@ export interface CalculationDto {
   dataQuality: DataQuality;
   qualityReasons: string[];
   status: CalculationStatus;
+  /**
+   * Created and approved in the step that approved its activity record (§8.1), covered by
+   * the record's review. False for calculations run by hand before 2026-12-10.
+   */
+  approvedWithRecord: boolean;
   /** The activity record was revised after this calculation: recalculation needed. */
   activityRevised: boolean;
   submittedAt: string | null;
@@ -407,11 +402,58 @@ export interface CalculationEventDto {
 }
 
 /**
- * 409 CALCULATION_BLOCKED: an input the chosen route needs is missing or doesn't cover
- * the record's period. `details.missing` lists what is needed, in words.
+ * 409 RECORD_INCOMPLETE: an activity record can't be submitted or approved while anything
+ * its calculation needs is missing (§7.1). `details.missing` lists what is needed, in
+ * words; the record's calculation preview shows the same list.
  */
-export const CALCULATION_BLOCKED_CODE = 'CALCULATION_BLOCKED';
+export const RECORD_INCOMPLETE_CODE = 'RECORD_INCOMPLETE';
 
-export interface CalculationBlockedDetails {
+export interface RecordIncompleteDetails {
   missing: string[];
 }
+
+/**
+ * What a record's calculation rests on. Stored with the record's forward for approval, so
+ * that approval creates the calculation the reviewer forwarded (§8.1).
+ */
+export interface CalculationBasis {
+  route: CalculationRoute;
+  editionId: string;
+  gasCompositionId: string;
+  flareEfficiencyId: string | null;
+  efficiencySource: EfficiencySource | null;
+  co2eTonnes: string;
+}
+
+/**
+ * 409 CALCULATION_CHANGED: since the record was forwarded for approval, something its
+ * calculation rests on changed (a new gas analysis or efficiency record, a different flare
+ * service, a new methodology edition). Return the record so the change is reviewed.
+ */
+export const CALCULATION_CHANGED_CODE = 'CALCULATION_CHANGED';
+
+export interface CalculationChangedDetails {
+  forwarded: CalculationBasis;
+  now: CalculationBasis;
+}
+
+/**
+ * GET /activity-records/:id/calculation-preview: the calculation Flame would create if
+ * the record were approved now, worked out from the record and the inputs on file. Shown
+ * while a record is drafted (as a checklist) and reviewed (as figures). Never stored.
+ */
+export type CalculationPreviewDto =
+  | { ready: false; missing: string[] }
+  | {
+      ready: true;
+      route: CalculationRoute;
+      efficiencySource: EfficiencySource | null;
+      edition: { id: string; code: string; edition: number; title: string };
+      gasCompositionId: string | null;
+      flareEfficiencyId: string | null;
+      volumeM3: string;
+      results: CalculationResultDto;
+      steps: CalculationStepDto[];
+      dataQuality: DataQuality;
+      qualityReasons: string[];
+    };

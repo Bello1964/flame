@@ -9,6 +9,7 @@ import {
   prisma,
   resetDatabase,
   type LoggedIn,
+  calculationInputsFor,
 } from '../../test/context.js';
 import type { Role } from '../../generated/prisma/client.js';
 
@@ -57,7 +58,9 @@ async function hierarchy(user: LoggedIn, orgId: string, suffix: string) {
     code: `S-${suffix}`,
   });
   expect(s.status).toBe(201);
-  return s.body.data.id as string;
+  const id = s.body.data.id as string;
+  await calculationInputsFor(orgId, id, user.session.user.id);
+  return id;
 }
 
 /** A valid daily, measured, metered record at the canonical condition. */
@@ -533,7 +536,9 @@ async function sourceIn(zone: string) {
     name: 'S',
     code: `S-${code}`,
   });
-  return s.body.data.id as string;
+  const id = s.body.data.id as string;
+  await calculationInputsFor(w.orgA.id, id, w.ownerA.session.user.id);
+  return id;
 }
 
 describe('confirming overlaps on edit', () => {

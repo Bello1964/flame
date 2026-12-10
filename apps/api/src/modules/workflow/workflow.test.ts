@@ -11,6 +11,7 @@ import {
   prisma,
   resetDatabase,
   type LoggedIn,
+  calculationInputsFor,
 } from '../../test/context.js';
 import type { Role } from '../../generated/prisma/client.js';
 import { WorkflowService } from './workflow.service.js';
@@ -65,7 +66,9 @@ async function hierarchy(user: LoggedIn, orgId: string) {
     code: 'S-1',
   });
   expect(s.status).toBe(201);
-  return s.body.data.id as string;
+  const id = s.body.data.id as string;
+  await calculationInputsFor(orgId, id, user.session.user.id);
+  return id;
 }
 
 function daily(day: string, overrides: Record<string, unknown> = {}) {
@@ -75,6 +78,7 @@ function daily(day: string, overrides: Record<string, unknown> = {}) {
     periodStart: day,
     activityType: 'ROUTINE_FLARING',
     averageRate: { value: '0.25', unit: 'MMSCF_PER_DAY' },
+    operatingHours: '24',
     referenceTemperature: { value: '15', unit: 'CELSIUS' },
     referencePressure: { value: '101.325', unit: 'KPA_ABS' },
     measurementBasis: 'MEASURED',

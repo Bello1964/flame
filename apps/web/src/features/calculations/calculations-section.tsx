@@ -1,21 +1,13 @@
-import { useId, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
-import { toast } from 'sonner';
-import { AlertTriangle, Calculator, Loader2 } from 'lucide-react';
-import type { ActivityRecordDto, CalculationRoute, EfficiencySource } from '@flame/shared';
-import { Button } from '@/components/ui/button';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
+import { Link } from 'react-router';
+import { AlertTriangle, CheckCircle2 } from 'lucide-react';
+import type {
+  ActivityRecordDto,
+  ActivityRecordStatus,
+  CalculationPreviewDto,
+  EfficiencySource,
+} from '@flame/shared';
 import { EmptyState, ErrorState } from '@/components/page-state';
 import { TableSkeleton } from '@/components/skeletons';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import {
   Table,
   TableBody,
@@ -24,245 +16,171 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { errorMessage, fieldErrorsOf } from '@/lib/api-client';
 import { formatDateTime, formatDecimal } from '@/lib/format';
 import { SectionHeader } from '@/features/hierarchy/record-detail';
 import { useOrganisation } from '@/features/organisations/organisation-context';
-import { isFlaring } from '@/features/activity/labels';
-import { useRecordCalculations, useRunCalculation } from './api';
+import { useCalculationPreview, useRecordCalculations } from './api';
 import { CalculationStatusBadge, DataQualityBadge } from './badges';
-import { missingInputs } from './calculation-config';
-import { ROUTE_HINTS, ROUTE_LABELS } from './labels';
+import { ROUTE_LABELS } from './labels';
 
-const OPEN = ['CALCULATED', 'SUBMITTED', 'UNDER_REVIEW', 'AWAITING_APPROVAL'];
+/** Statuses in which the record can still reach approval, so its calculation is previewed. */
+const BEFORE_APPROVAL: ActivityRecordStatus[] = [
+  'DRAFT',
+  'SUBMITTED',
+  'UNDER_REVIEW',
+  'NEEDS_CORRECTION',
+  'AWAITING_APPROVAL',
+];
 
-function RunDialog({ record, onClose }: { record: ActivityRecordDto; onClose: () => void }) {
-  const { organisationId } = useOrganisation();
-  const run = useRunCalculation(organisationId, record.id);
-  const navigate = useNavigate();
-  const flaring = isFlaring(record.activityType);
-  const routes: CalculationRoute[] = flaring
-    ? ['COMPOSITION_FLARING', 'IPCC_REFERENCE_FLARING']
-    : ['COMPOSITION_VENTING'];
-  const [route, setRoute] = useState<CalculationRoute>(routes[0] ?? 'COMPOSITION_VENTING');
-  const [efficiency, setEfficiency] = useState<EfficiencySource>('FLARE_RECORD');
-  const [reason, setReason] = useState('');
-  const [touched, setTouched] = useState(false);
-  const name = useId();
-  const reasonId = useId();
-  const reasonMissing = route === 'IPCC_REFERENCE_FLARING' && reason.trim() === '';
-  const missing = missingInputs(run.error);
-  const fieldErrors = fieldErrorsOf(run.error);
+const EFFICIENCY_LABELS: Record<EfficiencySource, string> = {
+  FLARE_RECORD: 'The flare’s tested or vendor value',
+  METHODOLOGY_DEFAULT: 'Methodology default',
+};
 
-  const submit = () => {
-    setTouched(true);
-    if (reasonMissing) return;
-    run.mutate(
-      {
-        route,
-        ...(route === 'COMPOSITION_FLARING' ? { efficiencySource: efficiency } : {}),
-        ...(route === 'IPCC_REFERENCE_FLARING' ? { fallbackReason: reason.trim() } : {}),
-      },
-      {
-        onSuccess: (calc) => {
-          toast.success(
-            `Calculated: ${formatDecimal(calc.results.co2eTonnes, 3)} tCO₂e (not yet approved).`,
-          );
-          void navigate(`/o/${organisationId}/calculations/${calc.id}`);
-        },
-      },
-    );
-  };
-
+function Figure({ label, value, unit }: { label: string; value: string | null; unit: string }) {
   return (
-    <Dialog
-      open
-      onOpenChange={(o) => {
-        if (!o && !run.isPending) onClose();
-      }}
-    >
-      <DialogContent className="sm:max-w-xl">
-        <DialogHeader>
-          <DialogTitle>Calculate emissions</DialogTitle>
-          <DialogDescription>
-            Uses the approved methodology edition. The result records every input and number it
-            used, then goes through review and approval. It is an emissions figure, not a carbon
-            credit.
-          </DialogDescription>
-        </DialogHeader>
-        <fieldset className="grid gap-2">
-          <legend className="mb-1 text-sm font-medium">Method</legend>
-          {routes.map((r) => (
-            <label
-              key={r}
-              className="flex cursor-pointer gap-3 rounded-md border p-3 has-[:checked]:border-primary has-[:checked]:bg-accent/40"
-            >
-              <input
-                type="radio"
-                name={name}
-                className="mt-1 accent-primary"
-                checked={route === r}
-                onChange={() => {
-                  setRoute(r);
-                }}
-              />
-              <span>
-                <span className="block text-sm font-medium">{ROUTE_LABELS[r]}</span>
-                <span className="block text-xs text-muted-foreground">{ROUTE_HINTS[r]}</span>
-              </span>
-            </label>
+    <div>
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="font-mono text-sm tabular-nums" title={value ? `Exact: ${value}` : undefined}>
+        {value === null ? 'Not applicable' : `${formatDecimal(value, 3)} ${unit}`}
+      </dd>
+    </div>
+  );
+}
+
+function PreviewBody({
+  preview,
+  record,
+}: {
+  preview: CalculationPreviewDto;
+  record: ActivityRecordDto;
+}) {
+  const { organisationId } = useOrganisation();
+  if (!preview.ready) {
+    return (
+      <div
+        role="status"
+        className="space-y-2 rounded-md border border-warning/50 bg-warning/10 p-4 text-sm"
+      >
+        <p className="flex items-start gap-2 font-medium">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
+          This record can’t be submitted or approved until its calculation has everything it needs:
+        </p>
+        <ul className="list-disc space-y-1 pl-10">
+          {preview.missing.map((m) => (
+            <li key={m}>{m}</li>
           ))}
-        </fieldset>
-        {route === 'COMPOSITION_FLARING' && (
-          <fieldset className="grid gap-2">
-            <legend className="mb-1 text-sm font-medium">Flare efficiency</legend>
-            {(
-              [
-                [
-                  'FLARE_RECORD',
-                  'The flare’s tested or vendor value',
-                  'From the flare source’s efficiency records, valid for this period.',
-                ],
-                [
-                  'METHODOLOGY_DEFAULT',
-                  'Methodology default (result labelled Estimated)',
-                  '98% carbon to CO₂; 2% unburned methane for production flares, 0.5% for refinery flares (API Compendium 2009 §4.6).',
-                ],
-              ] as const
-            ).map(([value, label, hint]) => (
-              <label
-                key={value}
-                className="flex cursor-pointer gap-3 rounded-md border p-3 has-[:checked]:border-primary has-[:checked]:bg-accent/40"
-              >
-                <input
-                  type="radio"
-                  name={`${name}-eff`}
-                  className="mt-1 accent-primary"
-                  checked={efficiency === value}
-                  onChange={() => {
-                    setEfficiency(value);
-                  }}
-                />
-                <span>
-                  <span className="block text-sm font-medium">{label}</span>
-                  <span className="block text-xs text-muted-foreground">{hint}</span>
-                </span>
-              </label>
-            ))}
-          </fieldset>
-        )}
-        {route === 'IPCC_REFERENCE_FLARING' && (
-          <div className="grid gap-1.5">
-            <Label htmlFor={reasonId}>
-              Why measured composition isn’t used{' '}
-              <span className="text-destructive" aria-hidden>
-                *
-              </span>
-            </Label>
-            <Textarea
-              id={reasonId}
-              rows={2}
-              value={reason}
-              maxLength={2000}
-              aria-required
-              aria-invalid={touched && reasonMissing}
-              onChange={(e) => {
-                setReason(e.target.value);
-              }}
-              onBlur={() => {
-                setTouched(true);
-              }}
-              placeholder="e.g. No gas analysis for this flare in January"
-            />
-            {((touched && reasonMissing) || fieldErrors['fallbackReason']) && (
-              <p className="text-xs font-medium text-destructive">
-                {fieldErrors['fallbackReason']?.[0] ?? 'Give a reason'}
-              </p>
-            )}
-          </div>
-        )}
-        {run.isError && (
-          <div
-            role="alert"
-            className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
+        </ul>
+        <p className="pl-6 text-muted-foreground">
+          Gas analyses, flare efficiency and flare service are kept on the{' '}
+          <Link
+            to={`/o/${organisationId}/flare-sources/${record.flareSource.id}`}
+            className="text-primary underline-offset-4 hover:underline"
           >
-            <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
-            <div>
-              <p>{fieldErrors['route']?.[0] ?? errorMessage(run.error)}</p>
-              {missing && missing.length > 0 && (
-                <ul className="mt-1 list-disc pl-5 text-foreground">
-                  {missing.map((m) => (
-                    <li key={m}>{m}</li>
-                  ))}
-                </ul>
-              )}
-            </div>
+            flare source {record.flareSource.name}
+          </Link>
+          .
+        </p>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-4 rounded-md border bg-card p-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-3">
+        <p className="flex items-center gap-2 text-sm font-medium">
+          <CheckCircle2 className="size-4 text-success" aria-hidden />
+          Ready: calculated and approved with this record when it is approved
+        </p>
+        <DataQualityBadge quality={preview.dataQuality} />
+      </div>
+      <p
+        className="font-mono text-2xl tabular-nums"
+        title={`Exact: ${preview.results.co2eTonnes} tCO₂e`}
+      >
+        {formatDecimal(preview.results.co2eTonnes, 3)}{' '}
+        <span className="text-base text-muted-foreground">tCO₂e</span>
+      </p>
+      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <Figure label="CO₂" value={preview.results.co2Tonnes} unit="t" />
+        <Figure label="CH₄" value={preview.results.ch4Tonnes} unit="t" />
+        <Figure label="N₂O" value={preview.results.n2oTonnes} unit="t" />
+      </dl>
+      <dl className="grid gap-3 text-sm sm:grid-cols-3">
+        <div>
+          <dt className="text-xs text-muted-foreground">Method</dt>
+          <dd>{ROUTE_LABELS[preview.route]}</dd>
+        </div>
+        {preview.efficiencySource && (
+          <div>
+            <dt className="text-xs text-muted-foreground">Flare efficiency</dt>
+            <dd>{EFFICIENCY_LABELS[preview.efficiencySource]}</dd>
           </div>
         )}
-        <DialogFooter>
-          <Button variant="outline" disabled={run.isPending} onClick={onClose}>
-            Cancel
-          </Button>
-          <Button disabled={run.isPending} onClick={submit}>
-            {run.isPending ? (
-              <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden />
-            ) : (
-              <Calculator aria-hidden />
-            )}
-            {run.isPending ? 'Calculating…' : 'Calculate'}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        <div>
+          <dt className="text-xs text-muted-foreground">Methodology</dt>
+          <dd>
+            <Link
+              to={`/o/${organisationId}/methodology/editions/${preview.edition.id}`}
+              className="text-primary underline-offset-4 hover:underline"
+            >
+              Edition {preview.edition.edition}
+            </Link>
+          </dd>
+        </div>
+      </dl>
+      {preview.qualityReasons.length > 0 && (
+        <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+          {preview.qualityReasons.map((r) => (
+            <li key={r}>{r}</li>
+          ))}
+        </ul>
+      )}
+      <p className="text-xs text-muted-foreground">
+        A preview from the data on file now; if an input changes before approval, the figures change
+        with it. This is an emissions figure, not a carbon credit.
+      </p>
+    </div>
+  );
+}
+
+function CalculationPreview({ record }: { record: ActivityRecordDto }) {
+  const { organisationId } = useOrganisation();
+  const preview = useCalculationPreview(organisationId, record.id);
+  return (
+    <section className="space-y-3">
+      <SectionHeader
+        title="Emissions calculation"
+        description="Every record carries what its calculation needs. The calculation is created and approved in the same step as the record, with the methodology edition and every number it used."
+      />
+      {preview.isPending ? (
+        <TableSkeleton columns={3} rows={1} label="Loading the calculation preview" />
+      ) : preview.isError ? (
+        <ErrorState
+          title="Could not load the calculation preview"
+          error={preview.error}
+          onRetry={() => void preview.refetch()}
+        />
+      ) : (
+        <PreviewBody preview={preview.data} record={record} />
+      )}
+    </section>
   );
 }
 
 /** Emissions calculations of one activity record, newest version first. */
 export function CalculationsSection({ record }: { record: ActivityRecordDto }) {
-  const organisation = useOrganisation();
-  const orgId = organisation.organisationId;
+  const { organisationId: orgId } = useOrganisation();
   const relevant = record.status === 'APPROVED' || record.status === 'SUPERSEDED';
   const calcs = useRecordCalculations(orgId, record.id, relevant);
-  const [running, setRunning] = useState(false);
+  if (BEFORE_APPROVAL.includes(record.status)) return <CalculationPreview record={record} />;
   if (!relevant) return null;
-
-  const open = calcs.data?.some((c) => OPEN.includes(c.status)) ?? false;
-  // Only once the versions have loaded, so the button never shows beside an open one.
-  const canRun =
-    calcs.isSuccess &&
-    organisation.canRunCalculation &&
-    record.status === 'APPROVED' &&
-    record.activityType !== 'OTHER_RELEASE' &&
-    !open;
 
   return (
     <section className="space-y-3">
       <SectionHeader
         title="Emissions calculations"
         description="Each version records the methodology edition and every number it used. Only approved calculations count."
-        action={
-          canRun ? (
-            <Button
-              onClick={() => {
-                setRunning(true);
-              }}
-            >
-              <Calculator aria-hidden />
-              Calculate emissions
-            </Button>
-          ) : undefined
-        }
       />
-      {record.activityType === 'OTHER_RELEASE' && (
-        <p className="text-sm text-muted-foreground">
-          No approved methodology covers other gas releases yet, so this record can’t be calculated.
-        </p>
-      )}
-      {open && organisation.canRunCalculation && (
-        <p className="text-sm text-muted-foreground">
-          A calculation is in progress; finish or discard it before calculating again.
-        </p>
-      )}
       {calcs.isPending ? (
         <TableSkeleton columns={5} rows={1} label="Loading calculations" />
       ) : calcs.isError ? (
@@ -273,12 +191,8 @@ export function CalculationsSection({ record }: { record: ActivityRecordDto }) {
         />
       ) : calcs.data.length === 0 ? (
         <EmptyState
-          title="Not calculated yet"
-          description={
-            organisation.canRunCalculation
-              ? 'Calculate emissions once the gas analysis (and, for flaring, the flare efficiency) is recorded on the flare source.'
-              : 'An owner, administrator or data entry officer can calculate emissions.'
-          }
+          title="No calculation"
+          description="This record was approved before calculations were created with approval (December 2026). Revise it to have it calculated: the approved revision gets its calculation."
         />
       ) : (
         <div className="rounded-md border bg-card">
@@ -315,6 +229,11 @@ export function CalculationsSection({ record }: { record: ActivityRecordDto }) {
                   </TableCell>
                   <TableCell>
                     <CalculationStatusBadge status={c.status} />
+                    {c.approvedWithRecord && (
+                      <span className="mt-0.5 block text-xs text-muted-foreground">
+                        With the record
+                      </span>
+                    )}
                   </TableCell>
                   <TableCell className="hidden lg:table-cell">
                     <Link
@@ -332,14 +251,6 @@ export function CalculationsSection({ record }: { record: ActivityRecordDto }) {
             </TableBody>
           </Table>
         </div>
-      )}
-      {running && (
-        <RunDialog
-          record={record}
-          onClose={() => {
-            setRunning(false);
-          }}
-        />
       )}
     </section>
   );

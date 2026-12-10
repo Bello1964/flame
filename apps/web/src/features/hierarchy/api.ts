@@ -242,6 +242,10 @@ function useAfterWrite<R extends HierarchyResource>(orgId: string, resource: R) 
   return async (record: DtoByResource[R]) => {
     queryClient.setQueryData(hierarchyKeys.detail(orgId, resource, record.id), record);
     await queryClient.invalidateQueries({ queryKey: hierarchyKeys.resource(orgId, resource) });
+    // A flare source's service decides the default efficiency in calculation previews.
+    if (resource === 'flare-sources') {
+      await queryClient.invalidateQueries({ queryKey: ['org', orgId, 'calculations', 'preview'] });
+    }
   };
 }
 

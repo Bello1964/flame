@@ -18,6 +18,8 @@ import {
   prisma,
   resetDatabase,
   type LoggedIn,
+  calculationInputsFor,
+  legacyApproveWithoutCalculation,
 } from '../../test/context.js';
 import type { Role } from '../../generated/prisma/client.js';
 
@@ -57,7 +59,12 @@ async function act(user: LoggedIn, path: string, action: string, body: object = 
   expect(res.status, JSON.stringify(res.body)).toBe(200);
 }
 
-async function approvedRecord(start: string, overrides: Record<string, unknown> = {}) {
+/** With `legacy`, approved without its calculation, as before 2026-12-10 (now impossible). */
+async function approvedRecord(
+  start: string,
+  overrides: Record<string, unknown> = {},
+  legacy = false,
+) {
   const res = await post(w.entry, `${base(w.org)}/activity-records`, {
     flareSourceId: w.source,
     kind: 'DAILY',
@@ -77,23 +84,18 @@ async function approvedRecord(start: string, overrides: Record<string, unknown> 
   await act(w.entry, path, 'submit');
   await act(w.reviewer, path, 'start-review');
   await act(w.reviewer, path, 'forward');
-  await act(w.approver, path, 'approve');
+  if (legacy) await legacyApproveWithoutCalculation(id, w.approver.session.user.id);
+  else await act(w.approver, path, 'approve');
   return id;
 }
 
+/** The calculation approved with the record (§8.1). */
 async function approvedCalculation(recordId: string) {
-  const res = await post(w.entry, `${base(w.org)}/activity-records/${recordId}/calculations`, {
-    route: 'IPCC_REFERENCE_FLARING',
-    fallbackReason: 'No analysis yet',
-  });
-  expect(res.status, JSON.stringify(res.body)).toBe(201);
-  const calc = res.body.data as CalculationDto;
-  const path = `${base(w.org)}/calculations/${calc.id}`;
-  await act(w.entry, path, 'submit');
-  await act(w.reviewer, path, 'start-review');
-  await act(w.reviewer, path, 'forward');
-  await act(w.approver, path, 'approve');
-  return calc;
+  const res = await w.viewer.agent.get(`${base(w.org)}/activity-records/${recordId}/calculations`);
+  expect(res.status, JSON.stringify(res.body)).toBe(200);
+  const calc = (res.body.data as CalculationDto[]).find((c) => c.status === 'APPROVED');
+  expect(calc, 'approved with its record').toBeDefined();
+  return calc as CalculationDto;
 }
 
 async function quarterly(period = '2026-Q3', user: LoggedIn = w.viewer) {
@@ -139,6 +141,7 @@ beforeEach(async () => {
   };
   const admin = await createUser('admin@example.com', { isPlatformAdmin: true });
   await approvedMethodology(admin.id);
+  await calculationInputsFor(w.org, w.source, owner.session.user.id);
 });
 
 describe('NUPRC fields', () => {
@@ -183,7 +186,7 @@ describe('NUPRC quarterly GHG inventory', () => {
     const calcJuly = await approvedCalculation(july);
     const august = await approvedRecord('2026-08-05');
     const calcAugust = await approvedCalculation(august);
-    await approvedRecord('2026-08-06'); // approved, no calculation yet
+    await approvedRecord('2026-08-06', {}, true); // legacy: approved, no calculation
     await approvedRecord('2026-09-30', { kind: 'PERIOD', periodEnd: '2026-10-02' }); // crosses the quarter
 
     const r = await quarterly();

@@ -1,12 +1,13 @@
 import request from 'supertest';
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { CalculationDto, MethodologyEditionDto } from '@flame/shared';
+import type { CalculationDto, CalculationPreviewDto, MethodologyEditionDto } from '@flame/shared';
 import {
   CSRF_HEADER,
   addMember,
   approvedMethodology,
   createOrganisation,
   createUser,
+  legacyRecalculation,
   login,
   makeApp,
   ownerPrisma,
@@ -121,10 +122,6 @@ function addComposition(validFrom = '2026-01-01', components = EXHIBIT_4_9, extr
     components,
     ...extra,
   });
-}
-
-function run(user: LoggedIn, recordId: string, body: object) {
-  return post(user, `${base(w.org)}/activity-records/${recordId}/calculations`, body);
 }
 
 beforeEach(async () => {
@@ -311,52 +308,91 @@ describe('gas analyses and flare efficiency', () => {
   });
 });
 
-describe('running a calculation', () => {
-  it('refuses until an approved edition and the needed inputs exist, saying what is missing', async () => {
-    const record = await approvedRecord('2026-01-10');
-    const first = await run(w.entry, record, {
-      route: 'COMPOSITION_FLARING',
-      efficiencySource: 'METHODOLOGY_DEFAULT',
-    });
-    expect(first.status).toBe(409);
-    expect(first.body.error.code).toBe('CALCULATION_BLOCKED');
-    expect(first.body.error.details.missing.join(' ')).toMatch(/approved methodology edition/);
-    expect(first.body.error.details.missing.join(' ')).toMatch(/gas analysis/);
+/** The approved edition, the Exhibit 4.9 analysis and a production flare: everything needed. */
+async function ready() {
+  const a = await admin('a@example.com');
+  const editionId = await approvedMethodology(a.user.id);
+  expect((await addComposition()).status).toBe(201);
+  await patch(w.owner, `${base(w.org)}/flare-sources/${w.source}`, { flareService: 'PRODUCTION' });
+  return editionId;
+}
+
+async function draftRecord(day: string, overrides: Record<string, unknown> = {}) {
+  const res = await post(w.entry, `${base(w.org)}/activity-records`, {
+    flareSourceId: w.source,
+    kind: 'DAILY',
+    periodStart: day,
+    activityType: 'ROUTINE_FLARING',
+    totalVolume: { value: '20', unit: 'MMSCF' },
+    referenceTemperature: { value: '15', unit: 'CELSIUS' },
+    referencePressure: { value: '101.325', unit: 'KPA_ABS' },
+    measurementBasis: 'MEASURED',
+    measurementMethod: 'METERED',
+    ...overrides,
+  });
+  expect(res.status, JSON.stringify(res.body)).toBe(201);
+  return res.body.data.id as string;
+}
+
+async function preview(recordId: string, user: LoggedIn = w.entry) {
+  return user.agent.get(`${base(w.org)}/activity-records/${recordId}/calculation-preview`);
+}
+
+/** The calculation approved with the record (§8.1). */
+async function withRecord(recordId: string) {
+  const res = await w.viewer.agent.get(`${base(w.org)}/activity-records/${recordId}/calculations`);
+  expect(res.status, JSON.stringify(res.body)).toBe(200);
+  const calc = (res.body.data as CalculationDto[]).find((c) => c.approvedWithRecord);
+  expect(calc, 'approved with its record').toBeDefined();
+  return calc as CalculationDto;
+}
+
+/**
+ * A calculation awaiting its own review: legacy data from before 2026-12-10, which Flame no
+ * longer creates. The legacy review workflow stays for these.
+ */
+async function legacy(day = '2026-01-10', ranBy: LoggedIn = w.entry) {
+  const record = await approvedRecord(day);
+  const calc = await legacyRecalculation((await withRecord(record)).id, {
+    createdById: ranBy.session.user.id,
+  });
+  return { record, id: calc.id, path: `${base(w.org)}/calculations/${calc.id}` };
+}
+
+describe('calculating with the record’s approval', () => {
+  it('previews what is missing until an approved edition and the inputs exist', async () => {
+    const record = await draftRecord('2026-01-10');
+    const first = (await preview(record)).body.data as CalculationPreviewDto;
+    expect(first.ready).toBe(false);
+    if (first.ready) return;
+    expect(first.missing.join(' ')).toMatch(/approved methodology edition/);
 
     const a = await admin('a@example.com');
     await approvedMethodology(a.user.id);
+    expect(((await preview(record)).body.data as { missing: string[] }).missing.join(' ')).toMatch(
+      /gas analysis/,
+    );
     await addComposition();
-    const second = await run(w.entry, record, {
-      route: 'COMPOSITION_FLARING',
-      efficiencySource: 'METHODOLOGY_DEFAULT',
-    });
-    expect(second.body.error.details.missing.join(' ')).toMatch(/production or refinery/);
-    const third = await run(w.entry, record, {
-      route: 'COMPOSITION_FLARING',
-      efficiencySource: 'FLARE_RECORD',
-    });
-    expect(third.body.error.details.missing.join(' ')).toMatch(/tested or vendor flare efficiency/);
-  });
-
-  it('calculates composition-based flaring with the default efficiency, labelled estimated', async () => {
-    const a = await admin('a@example.com');
-    const editionId = await approvedMethodology(a.user.id);
-    const record = await approvedRecord('2026-01-10');
-    await addComposition();
+    expect(((await preview(record)).body.data as { missing: string[] }).missing.join(' ')).toMatch(
+      /production or refinery/,
+    );
     await patch(w.owner, `${base(w.org)}/flare-sources/${w.source}`, {
       flareService: 'PRODUCTION',
     });
+    expect((await preview(record)).body.data).toMatchObject({ ready: true });
+  });
 
-    const res = await run(w.entry, record, {
-      route: 'COMPOSITION_FLARING',
-      efficiencySource: 'METHODOLOGY_DEFAULT',
-    });
-    expect(res.status, JSON.stringify(res.body)).toBe(201);
-    const calc = res.body.data as CalculationDto;
+  it('calculates composition-based flaring with the default efficiency, labelled estimated', async () => {
+    const editionId = await ready();
+    const record = await approvedRecord('2026-01-10');
+    const calc = await withRecord(record);
     // Same inputs as API Exhibit 4.9 at 20 MMscf (hand-worked in engine.test.ts).
     expect(calc).toMatchObject({
       version: 1,
-      status: 'CALCULATED',
+      status: 'APPROVED',
+      approvedWithRecord: true,
+      route: 'COMPOSITION_FLARING',
+      efficiencySource: 'METHODOLOGY_DEFAULT',
       edition: { id: editionId, edition: 1 },
       volumeM3: '566336.93184',
       results: {
@@ -367,7 +403,7 @@ describe('running a calculation', () => {
         gwp: { co2: '1', ch4: '28', n2o: '265' },
       },
       dataQuality: 'ESTIMATED',
-      availableActions: ['submit', 'discard'],
+      availableActions: [],
     });
     expect(calc.qualityReasons.join(' ')).toMatch(/methodology default/);
     const ch4Step = calc.steps.find((s) => s.key === 'ch4');
@@ -381,17 +417,13 @@ describe('running a calculation', () => {
     expect(params).toEqual(
       expect.arrayContaining(['ipcc.molar_volume', 'ipcc.direct.n2o', 'gwp.ch4']),
     );
-
-    const audit = await prisma.auditLog.findFirst({
-      where: { entityId: calc.id, action: 'calculation.created' },
-    });
-    expect(audit).not.toBeNull();
+    const history = await w.viewer.agent.get(`${base(w.org)}/calculations/${calc.id}/history`);
+    expect(history.body.data.map((e: { type: string }) => e.type)).toEqual(['APPROVED']);
   });
 
   it('is "measured basis" with measured composition and a tested efficiency', async () => {
     const a = await admin('a@example.com');
     await approvedMethodology(a.user.id);
-    const record = await approvedRecord('2026-01-10');
     await addComposition();
     await post(w.entry, `${base(w.org)}/flare-sources/${w.source}/flare-efficiencies`, {
       validFrom: '2025-12-01',
@@ -401,13 +433,13 @@ describe('running a calculation', () => {
       sourceReference: 'Annual flare test T-9',
       testDate: '2025-11-20',
     });
-    const res = await run(w.entry, record, {
-      route: 'COMPOSITION_FLARING',
+    const calc = await withRecord(await approvedRecord('2026-01-10'));
+    expect(calc).toMatchObject({
       efficiencySource: 'FLARE_RECORD',
+      dataQuality: 'MEASURED_BASIS',
+      qualityReasons: [],
     });
-    expect(res.status, JSON.stringify(res.body)).toBe(201);
-    expect(res.body.data).toMatchObject({ dataQuality: 'MEASURED_BASIS', qualityReasons: [] });
-    const co2 = (res.body.data as CalculationDto).steps.find((s) => s.key === 'co2');
+    const co2 = calc.steps.find((s) => s.key === 'co2');
     expect(co2?.values).toContainEqual(
       expect.objectContaining({
         symbol: 'η',
@@ -417,115 +449,47 @@ describe('running a calculation', () => {
     );
   });
 
-  it('uses the IPCC reference case only with a reason', async () => {
-    const a = await admin('a@example.com');
-    await approvedMethodology(a.user.id);
+  it('offers no way to run a calculation by hand', async () => {
+    await ready();
     const record = await approvedRecord('2026-01-10');
-    expect((await run(w.entry, record, { route: 'IPCC_REFERENCE_FLARING' })).status).toBe(400);
-    const res = await run(w.entry, record, {
-      route: 'IPCC_REFERENCE_FLARING',
-      fallbackReason: 'No analysis yet',
-    });
-    expect(res.status).toBe(201);
-    // 20 MMscf = 566,336.93184 m³; CO2 = 0.56633693184 × 2.0 × 1000.
-    expect(res.body.data.results.co2Tonnes).toBe('1132.67386368');
-    expect(res.body.data.dataQuality).toBe('ESTIMATED');
-  });
-
-  it('refuses unapproved records, wrong routes, a second open calculation and a split period', async () => {
-    const a = await admin('a@example.com');
-    await approvedMethodology(a.user.id);
-    const draft = await post(w.entry, `${base(w.org)}/activity-records`, {
-      flareSourceId: w.source,
-      kind: 'DAILY',
-      periodStart: '2026-02-01',
-      activityType: 'ROUTINE_FLARING',
-      totalVolume: { value: '1', unit: 'MMSCF' },
-      referenceTemperature: { value: '15', unit: 'CELSIUS' },
-      referencePressure: { value: '101.325', unit: 'KPA_ABS' },
-      measurementBasis: 'MEASURED',
-      measurementMethod: 'METERED',
-    });
-    const reason = { route: 'IPCC_REFERENCE_FLARING', fallbackReason: 'x' };
-    expect((await run(w.entry, draft.body.data.id, reason)).status).toBe(409);
-
-    const record = await approvedRecord('2026-01-10');
-    expect((await run(w.entry, record, { route: 'COMPOSITION_VENTING' })).status).toBe(400);
-    expect((await run(w.viewer, record, reason)).status).toBe(403);
-    expect((await run(w.entry, record, reason)).status).toBe(201);
-    expect((await run(w.entry, record, reason)).status).toBe(409);
-
-    const period = await approvedRecord('2026-03-01', {
-      kind: 'PERIOD',
-      periodEnd: '2026-03-31',
-    });
-    await addComposition('2026-01-01');
-    await addComposition('2026-03-15');
-    const flaring = await run(w.entry, period, {
-      route: 'COMPOSITION_FLARING',
-      efficiencySource: 'FLARE_RECORD',
-    });
-    expect(flaring.body.error.details.missing.join(' ')).toMatch(
-      /single gas analysis for the whole period/,
-    );
-  });
-
-  it('hides another organisation’s records and calculations', async () => {
-    const a = await admin('a@example.com');
-    await approvedMethodology(a.user.id);
-    const record = await approvedRecord('2026-01-10');
-    const calc = await run(w.entry, record, {
+    const res = await post(w.entry, `${base(w.org)}/activity-records/${record}/calculations`, {
       route: 'IPCC_REFERENCE_FLARING',
       fallbackReason: 'x',
     });
-    expect(
-      (
-        await post(w.ownerB, `${base(w.orgB)}/activity-records/${record}/calculations`, {
-          route: 'IPCC_REFERENCE_FLARING',
-          fallbackReason: 'x',
-        })
-      ).status,
-    ).toBe(404);
-    expect(
-      (await w.ownerB.agent.get(`${base(w.orgB)}/calculations/${calc.body.data.id as string}`))
-        .status,
-    ).toBe(404);
+    expect(res.status).toBe(404);
+  });
+
+  it('hides another organisation’s records and calculations', async () => {
+    await ready();
+    const record = await approvedRecord('2026-01-10');
+    const calc = await withRecord(record);
+    const other = await w.ownerB.agent.get(
+      `${base(w.orgB)}/activity-records/${record}/calculation-preview`,
+    );
+    expect(other.status).toBe(404);
+    expect((await w.ownerB.agent.get(`${base(w.orgB)}/calculations/${calc.id}`)).status).toBe(404);
     expect((await w.ownerB.agent.get(`${base(w.orgB)}/calculations`)).body.data).toEqual([]);
   });
 });
 
-describe('reviewing calculations', () => {
-  async function calculated(day = '2026-01-10') {
-    const record = await approvedRecord(day);
-    const res = await run(w.entry, record, {
-      route: 'IPCC_REFERENCE_FLARING',
-      fallbackReason: 'No analysis',
-    });
-    expect(res.status).toBe(201);
-    return {
-      record,
-      path: `${base(w.org)}/calculations/${res.body.data.id as string}`,
-      id: res.body.data.id as string,
-    };
-  }
-
-  beforeEach(async () => {
-    const a = await admin('a@example.com');
-    await approvedMethodology(a.user.id);
-  });
+describe('reviewing legacy calculations', () => {
+  beforeEach(ready);
 
   it('goes through submit, review and approval by three different people', async () => {
-    const { path } = await calculated();
+    const { path } = await legacy();
     expect((await post(w.entry, `${path}/start-review`)).status).toBe(403);
     await act(w.entry, path, 'submit');
     await act(w.reviewer, path, 'start-review');
     await act(w.reviewer, path, 'forward');
     const approved = await act(w.approver, path, 'approve');
-    expect(approved).toMatchObject({ status: 'APPROVED', approval: { byName: 'approver' } });
+    expect(approved).toMatchObject({
+      status: 'APPROVED',
+      approvedWithRecord: false,
+      approval: { byName: 'approver' },
+    });
 
     const history = await w.viewer.agent.get(`${path}/history`);
     expect(history.body.data.map((e: { type: string }) => e.type)).toEqual([
-      'CALCULATED',
       'SUBMITTED',
       'REVIEW_STARTED',
       'FORWARDED',
@@ -534,12 +498,7 @@ describe('reviewing calculations', () => {
   });
 
   it('stops whoever ran a calculation from reviewing or approving it', async () => {
-    const record = await approvedRecord('2026-01-10');
-    const res = await run(w.owner, record, {
-      route: 'IPCC_REFERENCE_FLARING',
-      fallbackReason: 'x',
-    });
-    const path = `${base(w.org)}/calculations/${res.body.data.id as string}`;
+    const { path } = await legacy('2026-01-10', w.owner);
     await act(w.owner, path, 'submit');
     const own = await post(w.owner, `${path}/start-review`);
     expect(own.status).toBe(403);
@@ -551,36 +510,26 @@ describe('reviewing calculations', () => {
   });
 
   it('requires reasons to reject or discard, and supersedes the previous approved version', async () => {
-    const { record, path } = await calculated();
+    const { record, path } = await legacy();
+    const first = await withRecord(record);
     expect((await post(w.entry, `${path}/discard`)).status).toBe(400);
     await act(w.entry, path, 'submit');
     await act(w.reviewer, path, 'start-review');
     await act(w.reviewer, path, 'forward');
     await act(w.approver, path, 'approve');
+    expect(
+      (await w.viewer.agent.get(`${base(w.org)}/calculations/${first.id}`)).body.data,
+    ).toMatchObject({ status: 'SUPERSEDED' });
 
-    const second = await run(w.entry, record, {
-      route: 'IPCC_REFERENCE_FLARING',
-      fallbackReason: 'Re-run',
-    });
-    expect(second.body.data.version).toBe(2);
-    const path2 = `${base(w.org)}/calculations/${second.body.data.id as string}`;
-    await act(w.entry, path2, 'submit');
-    await act(w.reviewer, path2, 'start-review');
-    await act(w.reviewer, path2, 'forward');
-    await act(w.approver, path2, 'approve');
-    expect((await w.viewer.agent.get(path)).body.data).toMatchObject({ status: 'SUPERSEDED' });
-
-    const third = await run(w.entry, record, {
-      route: 'IPCC_REFERENCE_FLARING',
-      fallbackReason: 'Mistake',
-    });
-    const path3 = `${base(w.org)}/calculations/${third.body.data.id as string}`;
+    const third = await legacyRecalculation(first.id);
+    expect(third.version).toBe(3);
+    const path3 = `${base(w.org)}/calculations/${third.id}`;
     await act(w.entry, path3, 'discard', { comment: 'Wrong route' });
     expect((await w.viewer.agent.get(path3)).body.data.status).toBe('DISCARDED');
   });
 
   it('flags calculations of a revised record and won’t approve them', async () => {
-    const { record, path } = await calculated();
+    const { record, path } = await legacy();
     await act(w.entry, path, 'submit');
     await act(w.reviewer, path, 'start-review');
     await act(w.reviewer, path, 'forward');
@@ -600,7 +549,7 @@ describe('reviewing calculations', () => {
   });
 
   it('never changes a calculation’s inputs or results in the database', async () => {
-    const { id } = await calculated();
+    const { id, record } = await legacy();
     await expect(
       ownerPrisma.$executeRaw`UPDATE calculations SET "co2eTonnes" = 1 WHERE id = ${id}::uuid`,
     ).rejects.toThrow(/never change/);
@@ -610,14 +559,15 @@ describe('reviewing calculations', () => {
     await expect(
       ownerPrisma.$executeRaw`UPDATE calculations SET status = 'APPROVED' WHERE id = ${id}::uuid`,
     ).rejects.toThrow(/cannot move from CALCULATED to APPROVED/);
+    const approved = (await withRecord(record)).id;
     await expect(
-      ownerPrisma.$executeRaw`DELETE FROM calculation_events WHERE "calculationId" = ${id}::uuid`,
+      ownerPrisma.$executeRaw`DELETE FROM calculation_events WHERE "calculationId" = ${approved}::uuid`,
     ).rejects.toThrow(/append-only/);
   });
 
   it('lists queues: submitted, and the ones I am reviewing', async () => {
-    const one = await calculated('2026-01-10');
-    const two = await calculated('2026-01-11');
+    const one = await legacy('2026-01-10');
+    const two = await legacy('2026-01-11');
     await act(w.entry, one.path, 'submit');
     await act(w.entry, two.path, 'submit');
     await act(w.reviewer, two.path, 'start-review');
@@ -633,29 +583,18 @@ describe('reviewing calculations', () => {
 });
 
 describe('review follow-ups', () => {
-  beforeEach(async () => {
-    const a = await admin('a@example.com');
-    await approvedMethodology(a.user.id);
-  });
+  beforeEach(ready);
 
   it('calculates venting from composition, with no N2O', async () => {
-    const record = await approvedRecord('2026-02-10', { activityType: 'VENTING' });
-    await addComposition();
-    const res = await run(w.entry, record, { route: 'COMPOSITION_VENTING' });
-    expect(res.status, JSON.stringify(res.body)).toBe(201);
-    const calc = res.body.data as CalculationDto;
+    const calc = await withRecord(await approvedRecord('2026-02-10', { activityType: 'VENTING' }));
+    expect(calc.route).toBe('COMPOSITION_VENTING');
     expect(calc.results.n2oTonnes).toBeNull();
     expect(calc.dataQuality).toBe('MEASURED_BASIS');
     expect(calc.steps.map((s) => s.key)).toEqual(['volume', 'moles', 'ch4', 'co2', 'co2e']);
   });
 
   it('stops an owner who reviewed a calculation from approving it', async () => {
-    const record = await approvedRecord('2026-01-10');
-    const res = await run(w.entry, record, {
-      route: 'IPCC_REFERENCE_FLARING',
-      fallbackReason: 'x',
-    });
-    const path = `${base(w.org)}/calculations/${res.body.data.id as string}`;
+    const { path } = await legacy();
     await act(w.entry, path, 'submit');
     await act(w.owner, path, 'start-review');
     await act(w.owner, path, 'forward');
@@ -666,12 +605,7 @@ describe('review follow-ups', () => {
   });
 
   it('stops whoever submitted a calculation, not just whoever ran it, from reviewing it', async () => {
-    const record = await approvedRecord('2026-01-10');
-    const res = await run(w.entry, record, {
-      route: 'IPCC_REFERENCE_FLARING',
-      fallbackReason: 'x',
-    });
-    const path = `${base(w.org)}/calculations/${res.body.data.id as string}`;
+    const { path } = await legacy();
     await act(w.owner, path, 'submit');
     expect((await post(w.owner, `${path}/start-review`)).body.error.code).toBe(
       'SEPARATION_OF_DUTIES',
@@ -679,13 +613,7 @@ describe('review follow-ups', () => {
   });
 
   it('never lets the database record the runner as the approver', async () => {
-    const record = await approvedRecord('2026-01-10');
-    const res = await run(w.entry, record, {
-      route: 'IPCC_REFERENCE_FLARING',
-      fallbackReason: 'x',
-    });
-    const id = res.body.data.id as string;
-    const path = `${base(w.org)}/calculations/${id}`;
+    const { id, path } = await legacy();
     await act(w.entry, path, 'submit');
     await act(w.reviewer, path, 'start-review');
     await act(w.reviewer, path, 'forward');
@@ -695,7 +623,7 @@ describe('review follow-ups', () => {
   });
 
   it('hides another organisation’s inputs from withdrawal', async () => {
-    const created = (await addComposition()).body.data.id as string;
+    const created = (await addComposition('2026-06-01')).body.data.id as string;
     const res = await post(w.ownerB, `${base(w.orgB)}/gas-compositions/${created}/withdraw`, {
       reason: 'x',
     });

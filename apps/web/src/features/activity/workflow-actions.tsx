@@ -22,6 +22,7 @@ import { useReviseActivity, useWorkflowAction } from './api';
 import {
   ACTION_CONFIG,
   blockedOverlaps,
+  incompleteRecord,
   type ActionConfig,
   type WorkflowAction,
 } from './workflow-config';
@@ -42,6 +43,7 @@ const ORDER: WorkflowAction[] = [
 export function ActionError({ error }: { error: unknown }) {
   const { organisationId } = useOrganisation();
   const overlaps = blockedOverlaps(error);
+  const missing = incompleteRecord(error);
   return (
     <div
       role="alert"
@@ -63,6 +65,13 @@ export function ActionError({ error }: { error: unknown }) {
                     : `${formatDate(o.periodStart)} – ${formatDate(o.periodEnd)}`}
                 </Link>
               </li>
+            ))}
+          </ul>
+        )}
+        {missing && missing.length > 0 && (
+          <ul className="list-disc pl-5 text-foreground">
+            {missing.map((m) => (
+              <li key={m}>{m}</li>
             ))}
           </ul>
         )}

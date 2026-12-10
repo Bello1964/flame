@@ -328,9 +328,19 @@ export function ActivityFormDialog(props: Props) {
           )}
         </FormField>
         {v.activityType === 'OTHER_RELEASE' && (
-          <FormField label="Type of release" required error={errors.otherTypeDescription?.message}>
-            {(c) => <Input {...c} {...register('otherTypeDescription')} />}
-          </FormField>
+          <>
+            <FormField
+              label="Type of release"
+              required
+              error={errors.otherTypeDescription?.message}
+            >
+              {(c) => <Input {...c} {...register('otherTypeDescription')} />}
+            </FormField>
+            <p className="text-sm text-muted-foreground">
+              No approved methodology covers other gas releases yet, so this record can be saved as
+              a draft but not submitted.
+            </p>
+          </>
         )}
       </Section>
 

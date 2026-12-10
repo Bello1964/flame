@@ -1,10 +1,5 @@
 import { Ban, CheckCircle2, Eye, Forward, LogOut, Send, Undo2, XCircle } from 'lucide-react';
-import {
-  CALCULATION_BLOCKED_CODE,
-  type CalculationAction,
-  type CalculationBlockedDetails,
-} from '@flame/shared';
-import { ApiError } from '@/lib/api-client';
+import type { CalculationAction } from '@flame/shared';
 import type { ActionConfig } from '@/features/activity/workflow-config';
 
 /** Wording for each calculation step; the API decides who may take it. */
@@ -122,10 +117,3 @@ export const CALCULATION_ACTION_ORDER: CalculationAction[] = [
   'release-claim',
   'discard',
 ];
-
-/** The inputs a refused calculation still needs, in words. */
-export function missingInputs(error: unknown): string[] | null {
-  if (!(error instanceof ApiError) || error.code !== CALCULATION_BLOCKED_CODE) return null;
-  const details = error.details as Partial<CalculationBlockedDetails> | undefined;
-  return Array.isArray(details?.missing) ? details.missing : [];
-}

@@ -1,4 +1,10 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query';
 import type {
   ActivityAction,
   ActivityRecordDto,
@@ -151,9 +157,20 @@ function useRefreshOnRefusal(orgId: string) {
   const queryClient = useQueryClient();
   return async (error: unknown) => {
     if (error instanceof ApiError && (error.status === 403 || error.status === 409)) {
-      await queryClient.invalidateQueries({ queryKey: activityKeys.all(orgId) });
+      await refreshRecordsAndCalculations(queryClient, orgId);
     }
   };
+}
+
+/**
+ * Approving a record creates its calculation (§8.1), and every record's preview depends on
+ * its data, so a record write refreshes calculations as well as records.
+ */
+function refreshRecordsAndCalculations(queryClient: QueryClient, orgId: string) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: activityKeys.all(orgId) }),
+    queryClient.invalidateQueries({ queryKey: ['org', orgId, 'calculations'] }),
+  ]);
 }
 
 function useAfterActivityWrite(orgId: string) {
@@ -161,7 +178,7 @@ function useAfterActivityWrite(orgId: string) {
   return async (record: ActivityRecordDto) => {
     queryClient.setQueryData(activityKeys.detail(orgId, record.id), record);
     // Warnings on other records (overlaps) can change too, so refresh every activity query.
-    await queryClient.invalidateQueries({ queryKey: activityKeys.all(orgId) });
+    await refreshRecordsAndCalculations(queryClient, orgId);
   };
 }
 
@@ -257,7 +274,7 @@ export function useBulkActivityAction(orgId: string) {
           body,
         )
       ).data,
-    onSettled: () => queryClient.invalidateQueries({ queryKey: activityKeys.all(orgId) }),
+    onSettled: () => refreshRecordsAndCalculations(queryClient, orgId),
   });
 }
 

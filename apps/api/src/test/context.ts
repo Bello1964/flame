@@ -199,3 +199,118 @@ export async function inviteTokenFor(email: string): Promise<string> {
   if (!token) throw new Error(`No invitation link queued for ${email}`);
   return token;
 }
+
+/** A gas analysis that adds up to 100% (lean associated gas), for test fixtures. */
+export const TEST_GAS_ANALYSIS = {
+  methane: '85',
+  ethane: '6',
+  propane: '3',
+  isoButane: '0.5',
+  normalButane: '0.5',
+  isoPentane: '0',
+  normalPentane: '0',
+  hexanesPlus: '0',
+  carbonDioxide: '3',
+  nitrogen: '2',
+  hydrogenSulphide: '0',
+  otherInerts: '0',
+};
+
+/**
+ * Puts in place what an activity record's calculation needs, so records on this flare
+ * source can be submitted and approved (complete records, ARCHITECTURAL_WORKFLOW.md §7.1):
+ * an approved methodology edition (once per database), the flare source marked as
+ * production service (for the default efficiency), and a gas analysis valid from 2000.
+ */
+export async function calculationInputsFor(
+  organisationId: string,
+  flareSourceId: string,
+  createdById: string,
+): Promise<void> {
+  const approved = await ownerPrisma.methodologyEdition.findFirst({
+    where: { status: 'APPROVED' },
+  });
+  if (!approved) {
+    const admin =
+      (await ownerPrisma.user.findUnique({ where: { email: 'methodology-admin@flame.test' } })) ??
+      (await createUser('methodology-admin@flame.test', { isPlatformAdmin: true }));
+    await approvedMethodology(admin.id);
+  }
+  await ownerPrisma.flareSource.updateMany({
+    where: { id: flareSourceId, organisationId },
+    data: { flareService: 'PRODUCTION' },
+  });
+  await ownerPrisma.gasComposition.create({
+    data: {
+      organisationId,
+      flareSourceId,
+      validFrom: new Date('2000-01-01T00:00:00Z'),
+      sampleDate: new Date('2000-01-01T00:00:00Z'),
+      sampleReference: 'TEST-LAB-1',
+      ...TEST_GAS_ANALYSIS,
+      entered: { components: TEST_GAS_ANALYSIS, hexanesPlusCarbonNumber: null },
+      createdById,
+    },
+  });
+}
+
+/*
+ * Data from before 2026-12-10, when records were approved first and calculated by hand
+ * afterwards. Flame can no longer create these states, so tests that check how reports
+ * treat existing data write them directly as the schema owner.
+ */
+
+/** Approves a record awaiting approval without creating its calculation. */
+export async function legacyApproveWithoutCalculation(recordId: string, approvedById: string) {
+  await ownerPrisma.$transaction([
+    ownerPrisma.$executeRaw`ALTER TABLE activity_records DISABLE TRIGGER activity_records_approved_with_calculation`,
+    ownerPrisma.activityRecord.update({
+      where: { id: recordId },
+      data: { status: 'APPROVED', approvedAt: new Date(), approvedById, updatedById: approvedById },
+    }),
+    ownerPrisma.$executeRaw`ALTER TABLE activity_records ENABLE TRIGGER activity_records_approved_with_calculation`,
+  ]);
+}
+
+/**
+ * Adds an unreviewed calculation (CALCULATED, the next version) copying another's figures:
+ * a recalculation in progress, or with `activityRecordId`, a first calculation of another
+ * record of the same flare source. `createdById` is who ran it (default: the original's).
+ */
+export async function legacyRecalculation(
+  calculationId: string,
+  options: { activityRecordId?: string; createdById?: string } = {},
+) {
+  const c = await ownerPrisma.calculation.findUniqueOrThrow({ where: { id: calculationId } });
+  const recordId = options.activityRecordId ?? c.activityRecordId;
+  const createdById = options.createdById ?? c.createdById;
+  const last = await ownerPrisma.calculation.aggregate({
+    where: { activityRecordId: recordId },
+    _max: { version: true },
+  });
+  return ownerPrisma.calculation.create({
+    data: {
+      organisationId: c.organisationId,
+      activityRecordId: recordId,
+      flareSourceId: c.flareSourceId,
+      version: (last._max.version ?? 0) + 1,
+      route: c.route,
+      editionId: c.editionId,
+      efficiencySource: c.efficiencySource,
+      flareEfficiencyId: c.flareEfficiencyId,
+      gasCompositionId: c.gasCompositionId,
+      inputs: c.inputs as object,
+      steps: c.steps as object,
+      engineVersion: c.engineVersion,
+      volumeM3: c.volumeM3,
+      co2Tonnes: c.co2Tonnes,
+      ch4Tonnes: c.ch4Tonnes,
+      n2oTonnes: c.n2oTonnes,
+      co2eTonnes: c.co2eTonnes,
+      dataQuality: c.dataQuality,
+      qualityReasons: c.qualityReasons as object,
+      createdById,
+      updatedById: createdById,
+    },
+  });
+}

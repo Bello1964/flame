@@ -12,6 +12,9 @@ import {
   prisma,
   resetDatabase,
   type LoggedIn,
+  calculationInputsFor,
+  legacyApproveWithoutCalculation,
+  legacyRecalculation,
 } from '../../test/context.js';
 import type { Role } from '../../generated/prisma/client.js';
 
@@ -81,21 +84,24 @@ async function approvedRecord(start: string, overrides: Record<string, unknown> 
   return approve(await draftRecord(start, overrides));
 }
 
-/** Runs a calculation; with `approveIt`, takes it through review to Approved. */
-async function calculation(recordId: string, approveIt = true, body?: object) {
-  const res = await post(w.entry, `${base(w.org)}/activity-records/${recordId}/calculations`, {
-    ...(body ?? { route: 'IPCC_REFERENCE_FLARING', fallbackReason: 'No analysis yet' }),
-  });
-  expect(res.status, JSON.stringify(res.body)).toBe(201);
-  const calc = res.body.data as CalculationDto;
-  if (approveIt) {
-    const path = `${base(w.org)}/calculations/${calc.id}`;
-    await act(w.entry, path, 'submit');
-    await act(w.reviewer, path, 'start-review');
-    await act(w.reviewer, path, 'forward');
-    await act(w.approver, path, 'approve');
-  }
-  return calc;
+/** The calculation approved with the record (§8.1). */
+async function calculation(recordId: string) {
+  const res = await w.viewer.agent.get(`${base(w.org)}/activity-records/${recordId}/calculations`);
+  expect(res.status, JSON.stringify(res.body)).toBe(200);
+  const calc = (res.body.data as CalculationDto[]).find((c) => c.status === 'APPROVED');
+  expect(calc, 'approved with its record').toBeDefined();
+  return calc as CalculationDto;
+}
+
+/** A record approved before 2026-12-10 without its calculation (now impossible). */
+async function legacyApprovedRecord(start: string) {
+  const id = await draftRecord(start);
+  const path = `${base(w.org)}/activity-records/${id}`;
+  await act(w.entry, path, 'submit');
+  await act(w.reviewer, path, 'start-review');
+  await act(w.reviewer, path, 'forward');
+  await legacyApproveWithoutCalculation(id, w.approver.session.user.id);
+  return id;
 }
 
 async function report(period: string, query = '', user: LoggedIn = w.viewer) {
@@ -136,13 +142,17 @@ beforeEach(async () => {
   };
   const admin = await createUser('admin@example.com', { isPlatformAdmin: true });
   await approvedMethodology(admin.id);
+  await calculationInputsFor(w.org, w.source, owner.session.user.id);
 });
 
 describe('what counts in a report', () => {
   it('sums approved calculations only and counts what is missing', async () => {
     const counted = await calculation(await approvedRecord('2026-01-10'));
-    await calculation(await approvedRecord('2026-01-11'), false); // in progress
-    await approvedRecord('2026-01-12'); // no calculation
+    // Legacy data: approved records with a calculation still in review, and with none.
+    await legacyRecalculation(counted.id, {
+      activityRecordId: await legacyApprovedRecord('2026-01-11'),
+    });
+    await legacyApprovedRecord('2026-01-12');
     await draftRecord('2026-01-13'); // not yet approved
 
     const r = await report('2026-01');
@@ -214,14 +224,17 @@ describe('what counts in a report', () => {
     expect(routine(open)?.emissions?.co2eTonnes).toBe(calc.results.co2eTonnes);
     expect(routine(open)?.coverage).toMatchObject({ openRevisions: 1, recordsNotYetApproved: 0 });
 
+    // The approved revision replaces it, with its own calculation.
     await approve(revisionId);
+    const revised = await calculation(revisionId);
     const after = await report('2026-01');
-    expect(routine(after)?.emissions).toBeNull();
+    expect(routine(after)?.emissions?.co2eTonnes).toBe(revised.results.co2eTonnes);
     expect(routine(after)?.coverage).toMatchObject({
       approvedRecords: 1,
-      approvedRecordsAwaitingCalculation: 1,
+      approvedRecordsCalculated: 1,
+      approvedRecordsAwaitingCalculation: 0,
     });
-    expect(after.calculations).toEqual([]);
+    expect(after.calculations.map((c) => c.id)).toEqual([revised.id]);
   });
 
   it('keeps activity types apart, totals tCO2e exactly, and marks N2O not applicable for venting', async () => {
@@ -250,8 +263,6 @@ describe('what counts in a report', () => {
         activityType: 'VENTING',
         totalVolume: { value: '0.5', unit: 'MMSCF' },
       }),
-      true,
-      { route: 'COMPOSITION_VENTING' },
     );
 
     const r = await report('2026-02');
@@ -310,10 +321,7 @@ describe('versions and longer periods', () => {
   it('counts the approved version once while a recalculation is in progress', async () => {
     const record = await approvedRecord('2026-01-10');
     const v1 = await calculation(record);
-    await calculation(record, false, {
-      route: 'IPCC_REFERENCE_FLARING',
-      fallbackReason: 'Re-run with corrected notes',
-    });
+    await legacyRecalculation(v1.id); // legacy data: a recalculation still in review
     const r = await report('2026-01');
     expect(routine(r)?.emissions).toMatchObject({
       calculationCount: 1,

@@ -9,7 +9,12 @@ import {
   XCircle,
   type LucideIcon,
 } from 'lucide-react';
-import { OVERLAP_BLOCKED_CODE, type OverlapErrorDetails } from '@flame/shared';
+import {
+  OVERLAP_BLOCKED_CODE,
+  RECORD_INCOMPLETE_CODE,
+  type OverlapErrorDetails,
+  type RecordIncompleteDetails,
+} from '@flame/shared';
 import { ApiError } from '@/lib/api-client';
 import type { TransitionAction } from './api';
 
@@ -42,7 +47,7 @@ export const ACTION_CONFIG: Record<WorkflowAction, ActionConfig> = {
     dialog: {
       title: 'Submit this record for review?',
       description:
-        'It can’t be edited while it is reviewed. Its current data-quality warnings are recorded with the submission and shown to the reviewer and approver.',
+        'It can’t be edited while it is reviewed. Everything its emissions calculation needs must be on file; its current data-quality warnings are recorded with the submission and shown to the reviewer and approver.',
       comment: 'optional',
       commentLabel: 'Note for the reviewer',
       placeholder: 'e.g. Meter recalibrated on the 9th',
@@ -115,7 +120,7 @@ export const ACTION_CONFIG: Record<WorkflowAction, ActionConfig> = {
     dialog: {
       title: 'Approve this record?',
       description:
-        'Approved records can’t be changed. A correction later needs a revision, which must be reviewed and approved again.',
+        'Its emissions calculation is created and approved with it, as shown in the preview. Approved records can’t be changed: a correction later needs a revision, which must be reviewed and approved again and gets its own calculation.',
       comment: 'optional',
       commentLabel: 'Approval note',
       placeholder: 'Optional',
@@ -158,4 +163,11 @@ export function blockedOverlaps(error: unknown) {
   if (!(error instanceof ApiError) || error.code !== OVERLAP_BLOCKED_CODE) return null;
   const details = error.details as Partial<OverlapErrorDetails> | undefined;
   return Array.isArray(details?.overlapping) ? details.overlapping : [];
+}
+
+/** What a record refused at submission or approval still needs for its calculation (§7.1). */
+export function incompleteRecord(error: unknown) {
+  if (!(error instanceof ApiError) || error.code !== RECORD_INCOMPLETE_CODE) return null;
+  const details = error.details as Partial<RecordIncompleteDetails> | undefined;
+  return Array.isArray(details?.missing) ? details.missing : [];
 }
