@@ -103,7 +103,7 @@ type Response =
   | { kind: 'csv' };
 
 export interface DocumentedRoute {
-  method: 'get' | 'post' | 'patch';
+  method: 'get' | 'post' | 'patch' | 'delete';
   /** Express-style path under /api/v1, e.g. /organisations/:organisationId/facilities. */
   path: string;
   tag: string;
@@ -505,6 +505,17 @@ export const DOCUMENTED_ROUTES: DocumentedRoute[] = [
       'The first time a Platform Administrator opens an enquiry, the time and reader are recorded and audited.',
     access: 'platform-admin',
     response: data('EnquiryDto'),
+    errors: [404],
+  },
+  {
+    method: 'delete',
+    path: '/admin/enquiries/:enquiryId',
+    tag: 'Platform administration',
+    summary: 'Delete an enquiry on request',
+    description:
+      'For an erasure request from the sender: deletes the enquiry before its retention deadline, erases the content and addresses of its emails, and audits who did it.',
+    access: 'platform-admin',
+    response: { kind: 'no-content' },
     errors: [404],
   },
   {

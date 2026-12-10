@@ -46,13 +46,19 @@ export function PrivacyPage() {
           Flame’s platform administrators can read it. An email with your details goes to the
           operator’s mailbox, and an automatic receipt goes to the address you gave; the receipt
           repeats nothing you wrote. Once these emails are sent, their content is erased from
-          Flame’s email queue.
+          Flame’s email queue. Resend, which delivers them, keeps its own record of each email for a
+          limited time. <ToConfirm>how long Resend keeps sent emails and their logs</ToConfirm>
         </p>
         <p>
           <strong>How long:</strong> {ENQUIRY_RETENTION_MONTHS} months from when we receive it. A
-          daily job then deletes it from the database automatically. The copy in the operator’s
-          mailbox is deleted within the same period.{' '}
+          daily job then deletes it from the database automatically, together with the addresses its
+          emails were sent to. If you ask us to delete it sooner, we do so straight away. The copy
+          in the operator’s mailbox is deleted within the same period.{' '}
           <ToConfirm>the operator deletes mailbox copies on this schedule</ToConfirm>
+        </p>
+        <p>
+          <strong>Corrections:</strong> an enquiry is kept exactly as it was sent. To correct one,
+          send a new message and ask us to delete the old one.
         </p>
       </Clause>
 
@@ -72,9 +78,9 @@ export function PrivacyPage() {
         <p>
           <strong>The audit trail:</strong> every change in Flame (sign-ins, records entered,
           reviewed and approved, calculations, reports) is written to an append-only audit log with
-          the person who made it and, for sign-ins and some security events, their IP address. This
-          log cannot be edited or deleted, because emissions figures must stay traceable. It is kept
-          for as long as the service runs.{' '}
+          the person who made it and the IP address the request came from. This log cannot be edited
+          or deleted, because emissions figures must stay traceable. It is kept for as long as the
+          service runs.{' '}
           <ToConfirm>the retention period for the audit log and for closed accounts</ToConfirm>
         </p>
         <p>

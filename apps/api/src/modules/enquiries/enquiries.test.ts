@@ -21,7 +21,8 @@ import {
 import { withOrganisationScope, withSystemScope } from '../../lib/db-scope.js';
 import { EmailWorker } from '../email/email-worker.js';
 import { InMemorySender } from '../email/senders.js';
-import { EnquiriesService, retentionDeadline } from './enquiries.service.js';
+import { ERASED_RECIPIENT, EnquiriesService, retentionDeadline } from './enquiries.service.js';
+import { mailboxKey } from './enquiries.routes.js';
 import { EnquiryRetentionJob } from './retention-job.js';
 
 const app = makeApp();
@@ -146,6 +147,75 @@ describe('the contact form (POST /enquiries)', () => {
     expect((await send({ ...VALID, email: 'b@example.com' }, limited)).status).toBe(429);
     expect(await prisma.enquiry.count()).toBe(2);
   });
+
+  it('counts only accepted messages against an address, however it is spelt', async () => {
+    const limited = makeApp({
+      config: {
+        ...testConfig,
+        enquiries: {
+          ...testConfig.enquiries,
+          rateLimit: { windowMs: 60_000, maxPerIp: 100, maxPerEmail: 2 },
+        },
+      },
+    });
+    const victim = { ...VALID, email: 'ada.okafor@gmail.com' };
+    // Someone else's failed attempts with the address use up none of its allowance.
+    for (let i = 0; i < 3; i++) {
+      expect((await send({ ...victim, message: 'short' }, limited)).status).toBe(400);
+    }
+    expect((await send(victim, limited)).status).toBe(202);
+    // A +tag or Gmail's ignored dots reach the same mailbox, so they share the allowance.
+    expect((await send({ ...victim, email: 'adaokafor+x@gmail.com' }, limited)).status).toBe(202);
+    expect((await send({ ...victim, email: 'A.da.Okafor@Gmail.com' }, limited)).status).toBe(429);
+  });
+
+  it('reduces an address to its mailbox for the limiter', () => {
+    expect(mailboxKey(' Ada.Okafor+news@GMail.com ')).toBe('adaokafor@gmail.com');
+    expect(mailboxKey('ada.okafor+x@delta.ng')).toBe('ada.okafor@delta.ng');
+    expect(mailboxKey('not-an-address')).toBe('not-an-address');
+  });
+
+  it('stops sending receipts past the hourly cap, but still keeps and notifies', async () => {
+    const capped = makeApp({
+      config: { ...testConfig, enquiries: { ...testConfig.enquiries, maxReceiptsPerHour: 1 } },
+    });
+    expect((await send(VALID, capped)).status).toBe(202);
+    expect((await send({ ...VALID, email: 'b@example.com' }, capped)).status).toBe(202);
+    expect(await prisma.enquiry.count()).toBe(2);
+    expect(await prisma.emailOutbox.count({ where: { template: 'ENQUIRY_RECEIVED' } })).toBe(1);
+    expect(await prisma.emailOutbox.count({ where: { template: 'ENQUIRY_NOTIFICATION' } })).toBe(2);
+    const audits = await prisma.auditLog.findMany({
+      where: { action: 'enquiry.received' },
+      orderBy: { createdAt: 'asc' },
+    });
+    expect(audits.map((a) => (a.metadata as { receipted: boolean }).receipted)).toEqual([
+      true,
+      false,
+    ]);
+  });
+
+  it('rejects control and text-direction characters', async () => {
+    for (const body of [
+      { ...VALID, name: 'Ada\r\nBcc: x@example.com' },
+      { ...VALID, organisation: 'Delta\u202Eygrene' },
+      { ...VALID, message: 'We flare at three sites.\u0000 Really.' },
+    ]) {
+      expect((await send(body)).status).toBe(400);
+    }
+    // Line breaks and tabs are fine in the message.
+    expect((await send({ ...VALID, message: 'Line one.\n\tLine two, indented.' })).status).toBe(
+      202,
+    );
+    expect(await prisma.enquiry.count()).toBe(1);
+  });
+
+  it('requires the CSRF token from a signed-in visitor', async () => {
+    await createUser('someone@example.com');
+    const signedIn = await login(app, 'someone@example.com');
+    const res = await signedIn.agent.post(`${API}/enquiries`).set('Origin', WEB_ORIGIN).send(VALID);
+    expect(res.status).toBe(403);
+    expect(await prisma.enquiry.count()).toBe(0);
+  });
 });
 
 describe('the Platform Administrator inbox', () => {
@@ -198,6 +268,44 @@ describe('the Platform Administrator inbox', () => {
     expect((await signedIn.agent.get(`${API}/admin/enquiries`)).status).toBe(403);
   });
 
+  it('deletes an enquiry on request, with its emails’ content and addresses', async () => {
+    const id = (await prisma.enquiry.findFirstOrThrow({ where: { name: 'Ada Okafor' } })).id;
+    await new EmailWorker(appPrisma, new InMemorySender(), logger).runOnce();
+    const res = await admin.agent
+      .delete(`${API}/admin/enquiries/${id}`)
+      .set(CSRF_HEADER, admin.csrfToken);
+    expect(res.status).toBe(204);
+    expect(await prisma.enquiry.findUnique({ where: { id } })).toBeNull();
+    const rows = await prisma.emailOutbox.findMany({ where: { enquiryId: null } });
+    expect(rows).toHaveLength(2);
+    expect(JSON.stringify(rows)).not.toMatch(
+      /ada@example\.com|owner@flame\.test|Okafor|Delta Energy/i,
+    );
+    expect(rows.every((r) => r.recipient === ERASED_RECIPIENT)).toBe(true);
+    const audit = await prisma.auditLog.findFirstOrThrow({
+      where: { action: 'enquiry.deleted_on_request' },
+    });
+    expect(audit).toMatchObject({ entityId: id, actorUserId: adminId, metadata: null });
+    // The other enquiry is untouched; a second delete finds nothing.
+    expect(await prisma.enquiry.count()).toBe(1);
+    const again = await admin.agent
+      .delete(`${API}/admin/enquiries/${id}`)
+      .set(CSRF_HEADER, admin.csrfToken);
+    expect(again.status).toBe(404);
+  });
+
+  it('lets only Platform Administrators delete, with the CSRF token', async () => {
+    const id = (await prisma.enquiry.findFirstOrThrow()).id;
+    expect((await admin.agent.delete(`${API}/admin/enquiries/${id}`)).status).toBe(403);
+    await createUser('member@example.com');
+    const member = await login(app, 'member@example.com');
+    const res = await member.agent
+      .delete(`${API}/admin/enquiries/${id}`)
+      .set(CSRF_HEADER, member.csrfToken);
+    expect(res.status).toBe(403);
+    expect(await prisma.enquiry.count()).toBe(2);
+  });
+
   it('cannot be written to through the inbox', async () => {
     const res = await admin.agent
       .post(`${API}/admin/enquiries`)
@@ -242,6 +350,7 @@ describe('retention', () => {
   const service = new EnquiriesService(appPrisma, {
     notifyEmail: 'owner@flame.test',
     webOrigin: WEB_ORIGIN,
+    maxReceiptsPerHour: 1_000,
   });
   const job = new EnquiryRetentionJob(service, logger);
   const input = {
@@ -251,6 +360,20 @@ describe('retention', () => {
     phone: null,
     privacyAccepted: true as const,
   };
+
+  it('leaves no address behind in emails already sent', async () => {
+    await withSystemScope('test-fixtures', () =>
+      service.create(input, new Date('2024-01-01T00:00:00Z')),
+    );
+    await new EmailWorker(appPrisma, new InMemorySender(), logger).runOnce();
+    expect(await job.runOnce(new Date('2026-12-10T00:00:00Z'))).toBe(1);
+    const rows = await prisma.emailOutbox.findMany();
+    expect(rows.map((r) => [r.status, r.recipient, r.payload])).toEqual([
+      ['SENT', ERASED_RECIPIENT, { erased: true }],
+      ['SENT', ERASED_RECIPIENT, { erased: true }],
+    ]);
+    expect(JSON.stringify(rows)).not.toMatch(/ada@example\.com|owner@flame\.test/i);
+  });
 
   it('keeps enquiries for 24 months to the day, never less', () => {
     expect(retentionDeadline(new Date('2026-12-10T08:00:00Z')).toISOString()).toBe(
@@ -276,6 +399,7 @@ describe('retention', () => {
     for (const row of orphaned) {
       expect(row.status).toBe('CANCELLED');
       expect(row.payload).toEqual({ erased: true });
+      expect(row.recipient).toBe(ERASED_RECIPIENT);
     }
     expect(await prisma.emailOutbox.count({ where: { enquiryId: recent.id } })).toBe(2);
     const audit = await prisma.auditLog.findFirstOrThrow({

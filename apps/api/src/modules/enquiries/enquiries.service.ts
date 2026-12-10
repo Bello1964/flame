@@ -13,6 +13,26 @@ import type { EnquiryCreate, EnquiryListQuery } from './enquiries.schemas.js';
 const EXCERPT_LENGTH = 160;
 /** Enquiries deleted per transaction by the retention job. */
 const PURGE_BATCH = 200;
+/** What an erased email's recipient becomes: no address outlives its enquiry. */
+export const ERASED_RECIPIENT = 'erased@invalid';
+const HOUR_MS = 3_600_000;
+
+/**
+ * Erases every trace of the enquiries' emails (content and both addresses), cancels any not
+ * yet sent, then deletes the enquiries. The foreign key clears the outbox link.
+ */
+async function eraseAndDelete(tx: Prisma.TransactionClient, ids: string[]): Promise<number> {
+  await tx.emailOutbox.updateMany({
+    where: { enquiryId: { in: ids } },
+    data: { payload: { erased: true }, recipient: ERASED_RECIPIENT },
+  });
+  await tx.emailOutbox.updateMany({
+    where: { enquiryId: { in: ids }, status: { in: ['PENDING', 'SENDING'] } },
+    data: { status: 'CANCELLED', claimedAt: null, lastError: 'Enquiry deleted' },
+  });
+  const result = await tx.enquiry.deleteMany({ where: { id: { in: ids } } });
+  return result.count;
+}
 
 /** The moment an enquiry received at `receivedAt` is due for deletion. */
 export function retentionDeadline(receivedAt: Date): Date {
@@ -58,7 +78,16 @@ function excerpt(message: string): string {
 export class EnquiriesService {
   constructor(
     private readonly prisma: PrismaClient,
-    private readonly options: { notifyEmail: string | null; webOrigin: string },
+    private readonly options: {
+      notifyEmail: string | null;
+      webOrigin: string;
+      /**
+       * Receipts sent to senders per rolling hour, across all addresses. Past it the
+       * enquiry is still stored and notified, but no receipt is queued, so the form cannot
+       * be used to send email in volume.
+       */
+      maxReceiptsPerHour: number;
+    },
   ) {}
 
   /**
@@ -103,17 +132,26 @@ export class EnquiriesService {
           { enquiryId: enquiry.id },
         );
       }
-      await enqueueEmail(
-        tx,
-        input.email,
-        { template: 'ENQUIRY_RECEIVED', payload: { receivedAt } },
-        { enquiryId: enquiry.id },
-      );
+      const recentReceipts = await tx.emailOutbox.count({
+        where: {
+          template: 'ENQUIRY_RECEIVED',
+          createdAt: { gt: new Date(now.getTime() - HOUR_MS) },
+        },
+      });
+      const receipted = recentReceipts < this.options.maxReceiptsPerHour;
+      if (receipted) {
+        await enqueueEmail(
+          tx,
+          input.email,
+          { template: 'ENQUIRY_RECEIVED', payload: { receivedAt } },
+          { enquiryId: enquiry.id },
+        );
+      }
       await recordAudit(tx, {
         action: 'enquiry.received',
         entityType: 'enquiry',
         entityId: enquiry.id,
-        metadata: { notified: this.options.notifyEmail !== null },
+        metadata: { notified: this.options.notifyEmail !== null, receipted },
       });
       return enquiry;
     });
@@ -166,9 +204,27 @@ export class EnquiriesService {
   }
 
   /**
-   * Retention: deletes enquiries whose deleteAfter has passed, after erasing the content of
-   * their emails still in the outbox (the link to them is cleared by the foreign key).
-   * Returns how many were deleted; each batch is audited with its count only.
+   * Deletes one enquiry before its deadline, at the sender's request (an erasure request
+   * under the privacy notice), with its emails' content and addresses. Audited with the
+   * administrator who did it; the audit entry holds no personal data.
+   */
+  async deleteOnRequest(id: string, actorUserId: string, ipAddress: string | null): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      if ((await eraseAndDelete(tx, [id])) === 0) throw notFound('Enquiry not found');
+      await recordAudit(tx, {
+        actorUserId,
+        action: 'enquiry.deleted_on_request',
+        entityType: 'enquiry',
+        entityId: id,
+        ipAddress,
+      });
+    });
+  }
+
+  /**
+   * Retention: deletes enquiries whose deleteAfter has passed, with their emails' content
+   * and addresses (eraseAndDelete). Returns how many were deleted; each batch is audited
+   * with its count only.
    */
   async purgeExpired(now = new Date()): Promise<number> {
     let deleted = 0;
@@ -181,23 +237,17 @@ export class EnquiriesService {
           select: { id: true },
         });
         if (due.length === 0) return 0;
-        const ids = due.map((e) => e.id);
         // Nothing personal is left behind, and anything not yet sent is never sent now.
-        await tx.emailOutbox.updateMany({
-          where: { enquiryId: { in: ids } },
-          data: { payload: { erased: true } },
-        });
-        await tx.emailOutbox.updateMany({
-          where: { enquiryId: { in: ids }, status: { in: ['PENDING', 'SENDING'] } },
-          data: { status: 'CANCELLED', claimedAt: null, lastError: 'Enquiry deleted (retention)' },
-        });
-        const result = await tx.enquiry.deleteMany({ where: { id: { in: ids } } });
+        const count = await eraseAndDelete(
+          tx,
+          due.map((e) => e.id),
+        );
         await recordAudit(tx, {
           action: 'enquiry.deleted_by_retention',
           entityType: 'enquiry',
-          metadata: { count: result.count, retentionMonths: ENQUIRY_RETENTION_MONTHS },
+          metadata: { count, retentionMonths: ENQUIRY_RETENTION_MONTHS },
         });
-        return result.count;
+        return count;
       });
       deleted += count;
       if (count < PURGE_BATCH) return deleted;

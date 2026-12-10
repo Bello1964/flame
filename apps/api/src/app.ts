@@ -83,6 +83,7 @@ export function createApp({
   enquiries = new EnquiriesService(prisma, {
     notifyEmail: config.enquiries.notifyEmail,
     webOrigin: config.webOrigin,
+    maxReceiptsPerHour: config.enquiries.maxReceiptsPerHour,
   }),
 }: AppDependencies): Express {
   const app = express();

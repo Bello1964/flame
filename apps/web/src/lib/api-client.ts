@@ -31,7 +31,7 @@ export function setCsrfToken(token: string | null): void {
   csrfToken = token;
 }
 
-type Method = 'GET' | 'POST' | 'PATCH';
+type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
 
 /** Query-string values; undefined and empty strings are omitted. */
 export type QueryParams = Record<string, string | number | undefined>;
@@ -88,7 +88,11 @@ export function apiGet<T>(path: string, options: GetOptions = {}): Promise<T> {
 }
 
 /** State-changing request. Attaches the session's CSRF token. */
-export function apiSend<T>(method: 'POST' | 'PATCH', path: string, body?: unknown): Promise<T> {
+export function apiSend<T>(
+  method: 'POST' | 'PATCH' | 'DELETE',
+  path: string,
+  body?: unknown,
+): Promise<T> {
   return request<T>(method, path, body);
 }
 

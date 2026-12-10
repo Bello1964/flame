@@ -39,3 +39,15 @@ export function useEnquiry(id: string) {
     },
   });
 }
+
+/** DELETE /admin/enquiries/:id: an erasure request from the sender, before retention ends. */
+export function useDeleteEnquiry() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => apiSend<undefined>('DELETE', `/admin/enquiries/${id}`),
+    onSuccess: (_data, id) => {
+      queryClient.removeQueries({ queryKey: [...enquiriesKey, 'one', id] });
+      void queryClient.invalidateQueries({ queryKey: [...enquiriesKey, 'list'] });
+    },
+  });
+}

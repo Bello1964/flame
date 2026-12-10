@@ -55,7 +55,8 @@ const schema = z.object({
     .min(L.messageMin, `Write at least ${String(L.messageMin)} characters`)
     .max(L.messageMax, `At most ${String(L.messageMax)} characters`),
   privacyAccepted: z.boolean().refine((v) => v, 'Tick the box to agree to the privacy notice'),
-  website: z.string(),
+  /** Honeypot, sent as `website`; named so browsers' autofill leaves it alone. */
+  hpTrap: z.string(),
 });
 type Values = z.infer<typeof schema>;
 
@@ -94,18 +95,20 @@ function EnquiryForm({ onSent }: { onSent: () => void }) {
       phone: '',
       message: '',
       privacyAccepted: false,
-      website: '',
+      hpTrap: '',
     },
   });
   const messageLength = useWatch({ control, name: 'message' }).length;
 
   const onSubmit = handleSubmit((values) => {
     setFormError(null);
+    const { hpTrap, ...fields } = values;
     const body: EnquiryCreateInput = {
-      ...values,
-      jobTitle: values.jobTitle || null,
-      phone: values.phone || null,
+      ...fields,
+      jobTitle: fields.jobTitle || null,
+      phone: fields.phone || null,
       privacyAccepted: true,
+      website: hpTrap,
     };
     send.mutate(body, {
       onSuccess: onSent,
@@ -156,13 +159,15 @@ function EnquiryForm({ onSent }: { onSent: () => void }) {
       </FormField>
       {/* Honeypot: hidden from people and from assistive technology; bots fill it in. */}
       <div aria-hidden className="absolute -left-[9999px] h-px w-px overflow-hidden">
-        <label htmlFor="contact-website">Website</label>
+        <label htmlFor="contact-hp">Leave this empty</label>
         <input
-          id="contact-website"
+          id="contact-hp"
           type="text"
           tabIndex={-1}
           autoComplete="off"
-          {...register('website')}
+          data-1p-ignore
+          data-lpignore="true"
+          {...register('hpTrap')}
         />
       </div>
       <div className="grid gap-1.5">
@@ -176,9 +181,14 @@ function EnquiryForm({ onSent }: { onSent: () => void }) {
             {...register('privacyAccepted')}
           />
           <label htmlFor="contact-privacy" className="text-sm leading-relaxed">
-            I have read the{' '}
-            <Link to="/privacy" className="font-medium text-oxide underline underline-offset-4">
-              privacy notice
+            I have read the {/* A new tab, so what has been typed here is not lost. */}
+            <Link
+              to="/privacy"
+              target="_blank"
+              rel="noopener"
+              className="font-medium text-oxide underline underline-offset-4"
+            >
+              privacy notice<span className="sr-only"> (opens in a new tab)</span>
             </Link>
             , which explains how my message is used and that it is deleted after{' '}
             {ENQUIRY_RETENTION_MONTHS} months.

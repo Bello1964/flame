@@ -34,6 +34,7 @@ if (config.isProduction && !serveWebApp) {
 const enquiries = new EnquiriesService(prisma, {
   notifyEmail: config.enquiries.notifyEmail,
   webOrigin: config.webOrigin,
+  maxReceiptsPerHour: config.enquiries.maxReceiptsPerHour,
 });
 if (!config.enquiries.notifyEmail) {
   logger.warn(

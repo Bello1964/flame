@@ -20,11 +20,28 @@ const tooMany: RequestHandler = (_req, _res, next) => {
   next(new AppError(429, 'RATE_LIMITED', 'Too many messages. Try again later.'));
 };
 
+/** Providers that ignore dots in the local part of an address. */
+const DOTLESS_DOMAINS = new Set(['gmail.com', 'googlemail.com']);
+
+/**
+ * The mailbox an address reaches, as far as can be told: lower case, without a +tag, and
+ * without dots where the provider ignores them. Used only as a rate-limit key.
+ */
+export function mailboxKey(email: string): string {
+  const address = email.trim().toLowerCase();
+  const at = address.lastIndexOf('@');
+  if (at < 1) return address;
+  let [local = ''] = address.slice(0, at).split('+');
+  const domain = address.slice(at + 1);
+  if (DOTLESS_DOMAINS.has(domain)) local = local.replaceAll('.', '');
+  return `${local}@${domain}`;
+}
+
 /** The sender address as the limiter sees it: hashed, so no address is held in memory. */
 function senderKey(body: unknown): string {
   const email =
     typeof body === 'object' && body !== null && 'email' in body && typeof body.email === 'string'
-      ? body.email.trim().toLowerCase()
+      ? mailboxKey(body.email)
       : '';
   return `enquiry-email:${createHash('sha256').update(email).digest('hex')}`;
 }
@@ -48,7 +65,14 @@ export function publicEnquiriesRouter(enquiries: EnquiriesService, config: AppCo
   router.post(
     '/',
     rateLimit({ ...defaults, limit: maxPerIp }),
-    rateLimit({ ...defaults, limit: maxPerEmail, keyGenerator: (req) => senderKey(req.body) }),
+    // Only accepted messages count against an address, so nobody can use up someone
+    // else's allowance with requests that fail validation.
+    rateLimit({
+      ...defaults,
+      limit: maxPerEmail,
+      keyGenerator: (req) => senderKey(req.body),
+      skipFailedRequests: true,
+    }),
     async (req, res) => {
       const input = parse(enquiryCreateSchema, req.body);
       // A filled honeypot is a bot: answer exactly as for a person, and keep nothing.
@@ -90,6 +114,13 @@ export function adminEnquiriesRouter(enquiries: EnquiriesService): Router {
       await enquiries.get(enquiryId, authOf(req).userId, req.ip ?? null),
     );
     res.json(body);
+  });
+
+  // An erasure request from the sender: deleted now rather than at the end of retention.
+  router.delete('/:enquiryId', async (req, res) => {
+    const { enquiryId } = parse(enquiryParamSchema, req.params);
+    await enquiries.deleteOnRequest(enquiryId, authOf(req).userId, req.ip ?? null);
+    res.status(204).end();
   });
 
   return router;

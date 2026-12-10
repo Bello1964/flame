@@ -51,6 +51,7 @@ export const testConfig: AppConfig = {
   enquiries: {
     notifyEmail: 'owner@flame.test',
     rateLimit: { windowMs: 60_000, maxPerIp: 1_000, maxPerEmail: 1_000 },
+    maxReceiptsPerHour: 1_000,
   },
 };
 

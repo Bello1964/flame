@@ -137,6 +137,8 @@ export interface AppConfig {
     notifyEmail: string | null;
     /** Contact-form limits: per client IP, and per sender address (receipts sent). */
     rateLimit: { windowMs: number; maxPerIp: number; maxPerEmail: number };
+    /** Receipts to senders per rolling hour, all addresses together. */
+    maxReceiptsPerHour: number;
   };
 }
 
@@ -168,6 +170,7 @@ export function toAppConfig(env: Env): AppConfig {
     enquiries: {
       notifyEmail: env.ENQUIRY_NOTIFY_EMAIL ?? null,
       rateLimit: { windowMs: 3_600_000, maxPerIp: 5, maxPerEmail: 3 },
+      maxReceiptsPerHour: 50,
     },
   };
 }

@@ -93,8 +93,8 @@ describe('the contact page', () => {
     mockApi(signedOut);
     renderApp('/contact');
     await screen.findByRole('form', { name: 'Contact' });
-    expect(screen.queryByRole('textbox', { name: /website/i })).not.toBeInTheDocument();
-    expect(document.getElementById('contact-website')).toHaveAttribute('tabindex', '-1');
+    expect(screen.queryByRole('textbox', { name: /leave this empty/i })).not.toBeInTheDocument();
+    expect(document.getElementById('contact-hp')).toHaveAttribute('tabindex', '-1');
   });
 });
 
@@ -181,6 +181,23 @@ describe('the enquiries inbox', () => {
       'href',
       expect.stringMatching(/^mailto:ada@example\.com\?subject=/),
     );
+  });
+
+  it('deletes an enquiry on request after confirmation, then returns to the inbox', async () => {
+    const { requests } = mockApi(
+      signedInAsAdmin,
+      on('GET', `/admin/enquiries/${ID}`, () => ({ status: 200, body: { data: full } })),
+      on('DELETE', `/admin/enquiries/${ID}`, () => ({ status: 204, body: null })),
+      on('GET', '/admin/enquiries', () => list([])),
+    );
+    renderApp(`/admin/enquiries/${ID}`);
+    fireEvent.click(await screen.findByRole('button', { name: /delete on request/i }));
+    expect(
+      await screen.findByRole('alertdialog', { name: /delete the enquiry from ada okafor/i }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^delete enquiry$/i }));
+    expect(await screen.findByText(/no enquiries/i)).toBeInTheDocument();
+    expect(requests.some((r) => r.method === 'DELETE')).toBe(true);
   });
 
   it('is shown only to Platform Administrators', async () => {

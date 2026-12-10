@@ -1,11 +1,13 @@
-import { Link, useParams, useSearchParams } from 'react-router';
-import { ArrowLeft, Mail, MailOpen } from 'lucide-react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { ArrowLeft, Mail, MailOpen, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
 import { ENQUIRY_RETENTION_MONTHS, type EnquirySummaryDto } from '@flame/shared';
 import { EmptyState, ErrorState } from '@/components/page-state';
 import { RecordPageSkeleton, TableSkeleton } from '@/components/skeletons';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { useEnquiries, useEnquiry } from '@/features/enquiries/api';
+import { useDeleteEnquiry, useEnquiries, useEnquiry } from '@/features/enquiries/api';
+import { ConfirmButton } from '@/features/members/confirm-dialog';
 import { PlatformAdminOnly } from '@/features/platform-admin/admin-only';
 import { formatCount, formatDateTime } from '@/lib/format';
 
@@ -159,6 +161,8 @@ function Pager({
 
 function EnquiryDetail({ id }: { id: string }) {
   const enquiry = useEnquiry(id);
+  const remove = useDeleteEnquiry();
+  const navigate = useNavigate();
   const back = (
     <Link
       to="/admin/enquiries"
@@ -220,12 +224,47 @@ function EnquiryDetail({ id }: { id: string }) {
           {e.message}
         </p>
       </div>
-      <Button asChild>
-        <a href={`mailto:${e.email}?subject=${encodeURIComponent('Re: your message to Flame')}`}>
-          <Mail aria-hidden />
-          Reply by email
-        </a>
-      </Button>
+      <div className="flex flex-wrap gap-3">
+        <Button asChild>
+          <a href={`mailto:${e.email}?subject=${encodeURIComponent('Re: your message to Flame')}`}>
+            <Mail aria-hidden />
+            Reply by email
+          </a>
+        </Button>
+        <ConfirmButton
+          trigger={
+            <Button variant="outline">
+              <Trash2 aria-hidden />
+              Delete on request
+            </Button>
+          }
+          title={`Delete the enquiry from ${e.name}?`}
+          description={
+            <>
+              <p>
+                Use this when the sender asks for their message to be erased. The enquiry and the
+                content and addresses of its emails are deleted now, not on{' '}
+                {formatDateTime(e.deleteAfter)}. This cannot be undone; the deletion is audited.
+              </p>
+              <p>Copies already in a mailbox are not affected: delete those by hand.</p>
+            </>
+          }
+          confirmLabel="Delete enquiry"
+          pendingLabel="Deleting…"
+          pending={remove.isPending}
+          error={remove.error}
+          onOpen={remove.reset}
+          onConfirm={(done) => {
+            remove.mutate(id, {
+              onSuccess: () => {
+                done();
+                toast.success('Enquiry deleted.');
+                void navigate('/admin/enquiries');
+              },
+            });
+          }}
+        />
+      </div>
     </section>
   );
 }
