@@ -27,7 +27,6 @@ export function productPage<P extends ProductPage['path']>(path: P): ProductPage
 /** Public pages search engines may list. */
 const PUBLIC_PAGES: readonly RegExp[] = [
   /^\/$/,
-  ...PRODUCT_PAGES.map((page) => new RegExp(`^${page.path}$`)),
   /^\/methodology$/,
   /^\/methodology\/editions\/[^/]+$/,
   /^\/docs$/,
@@ -58,6 +57,7 @@ const SIGNED_IN_APP: readonly RegExp[] = [
 export type SitePageKind = 'public' | 'unlisted' | 'app' | 'unknown';
 
 export function classifySitePage(pathname: string): SitePageKind {
+  if (PRODUCT_PAGES.some((page) => page.path === pathname)) return 'public';
   if (PUBLIC_PAGES.some((p) => p.test(pathname))) return 'public';
   if (UNLISTED_PAGES.some((p) => p.test(pathname))) return 'unlisted';
   if (SIGNED_IN_APP.some((p) => p.test(pathname))) return 'app';

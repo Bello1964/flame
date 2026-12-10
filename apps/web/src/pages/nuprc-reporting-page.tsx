@@ -22,7 +22,7 @@ const QUARTERLY = [
   },
   {
     title: 'Appendix C',
-    text: 'Its 20 column headings, in order: one row per month, facility, emission source and equipment type (a flare point or a vent). Exported as CSV, to paste into NUPRC’s own Excel template.',
+    text: 'Its 20 column headings, in order: a row per month, facility, emission source and equipment type (a flare point or a vent), and a row of its own for a record that spans months. Exported as CSV, to paste into NUPRC’s Excel template where you have it.',
   },
   {
     title: 'Appendix A',
@@ -60,7 +60,7 @@ const MONTHLY = [
 const ISSUE = [
   {
     title: 'Approved records only',
-    text: 'Only approved records wholly inside the period, with approved calculations, count. Anything still in review appears as coverage, never in the figures.',
+    text: 'Volumes come from approved records; emissions only from approved calculations of those records. Records still in review appear only as coverage, never in the figures.',
   },
   {
     title: 'Issued as a snapshot',
@@ -133,7 +133,7 @@ export function NuprcReportingPage() {
       <PageSection
         id="issuing"
         eyebrow="Issue and approve"
-        heading="From live figures to a report you can stand behind."
+        heading="From live figures to a frozen, second-person-approved report."
         intro="Every CSV download is recorded in the audit trail, and an issued report’s files always come from its snapshot."
         bordered
       >

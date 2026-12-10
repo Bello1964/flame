@@ -22,7 +22,7 @@ const RECORDED = [
   },
   {
     title: 'The kind of flaring',
-    text: 'Routine, non-routine or emergency. The three are never mixed in lists or totals, and none of them is ever confused with venting.',
+    text: 'Routine, non-routine or emergency. Emissions reports total each type on its own line; the NUPRC reports combine them as “Flaring”, as NUPRC’s layout does. Flaring is never combined with venting.',
   },
   {
     title: 'How much, as entered',
@@ -61,7 +61,7 @@ const ROUTES = [
   },
   {
     title: 'Global warming potentials',
-    text: 'The 100-year values of the IPCC’s Fifth Assessment Report: CO₂ 1, CH₄ 28, N₂O 265, each with its source in the methodology edition.',
+    text: 'Each edition names its 100-year values and their source. The current one, edition 1, uses the IPCC’s Fifth Assessment Report: CO₂ 1, CH₄ 28, N₂O 265.',
   },
 ];
 
@@ -111,9 +111,9 @@ export function GasFlaringPage() {
         <FactList facts={RECORDED} label="What a flaring record holds" />
         <p className="mt-8 max-w-2xl text-[0.9375rem] leading-relaxed text-muted-foreground">
           Volumes are standardised to ISO 13443 with exact unit definitions and 40-significant-digit
-          arithmetic. Each record is checked for overlaps with other records of the same flare and
-          for a rate and hours that disagree with the entered volume by more than 1%; the warnings
-          are shown, never hidden.
+          arithmetic. Each record is checked for overlaps with other records of the same flare
+          source and activity type, and for a rate and hours that disagree with the entered volume
+          by more than 1%; the warnings are shown, never hidden.
         </p>
       </PageSection>
       <PageSection

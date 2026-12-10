@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, type ReactNode } from 'react';
-import { Link, useLocation } from 'react-router';
+import { useEffect, type ReactNode } from 'react';
+import { Link } from 'react-router';
 import { ArrowRight, CircleDashed } from 'lucide-react';
 import { PRODUCT_PAGES, SITE_PAGE_META, type ProductPage } from '@flame/shared';
 import { preloadAllPagesWhenIdle } from '@/app/lazy-pages';
@@ -23,11 +23,6 @@ export function ProductPageFrame({ page, children }: { page: ProductPage; childr
   useDocumentTitle(SITE_PAGE_META[page.meta].title);
   // While a visitor reads, fetch the app's pages so signing in lands instantly.
   useEffect(preloadAllPagesWhenIdle, []);
-  const { pathname, hash } = useLocation();
-  // The router keeps the scroll position between pages; a new page starts at its top.
-  useLayoutEffect(() => {
-    if (!hash) window.scrollTo(0, 0);
-  }, [pathname, hash]);
 
   return (
     <div className="relative min-h-dvh bg-basalt">
@@ -76,8 +71,10 @@ export function PageIntro({
                 Flame
               </Link>
             </li>
-            <li aria-hidden>/</li>
-            <li aria-current="page" className="text-limestone">
+            <li
+              aria-current="page"
+              className="text-limestone before:mr-2 before:text-muted-light before:content-['/']"
+            >
               {name}
             </li>
           </ol>

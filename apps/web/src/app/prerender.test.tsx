@@ -96,6 +96,13 @@ describe('pre-rendered homepage', () => {
 });
 
 describe('pre-rendered product pages', () => {
+  it('names each pre-rendered file as the API accepts it (web-app.ts readPrerendered)', () => {
+    for (const { file } of PRERENDERED_PAGES) {
+      expect(`${file}.html`).toMatch(/^[a-z0-9-]+(\.head)?\.html$/);
+      expect(`${file}.head.html`).toMatch(/^[a-z0-9-]+(\.head)?\.html$/);
+    }
+  });
+
   it('pre-renders the homepage and every product page', () => {
     expect(PRERENDERED_PAGES.map((page) => page.path)).toEqual([
       '/',
@@ -112,9 +119,15 @@ describe('pre-rendered product pages', () => {
       expect(html).not.toContain('data-visible="false"');
       // One h1, and a breadcrumb naming the page.
       expect(html.match(/<h1/g)).toHaveLength(1);
-      expect(html).toContain(`aria-current="page" class="text-limestone">${page.name}<`);
       const { errors, container } = await hydrateLanding(html, createQueryClient(), path);
       expect(errors).toEqual([]);
+      expect(
+        container.querySelector('nav[aria-label="Breadcrumb"] [aria-current="page"]')?.textContent,
+      ).toBe(page.name);
+      // The header marks the page it is on.
+      expect(
+        container.querySelector(`header a[href="${path}"]`)?.getAttribute('aria-current'),
+      ).toBe('page');
       expect(container.querySelector('#page-heading')).not.toBeNull();
       expect(document.title).toBe(SITE_PAGE_META[page.meta].title);
     },

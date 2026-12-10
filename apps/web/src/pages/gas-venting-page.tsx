@@ -34,7 +34,7 @@ const DIFFERENCES = [
   },
   {
     title: 'Methane in CO2e',
-    text: 'Each tonne of methane counts as 28 tCO2e, the 100-year value from the IPCC’s Fifth Assessment Report that the methodology uses, with its source.',
+    text: 'Methane is converted with the 100-year value in the methodology edition used. In edition 1, the current one, each tonne counts as 28 tCO2e (IPCC Fifth Assessment Report).',
   },
 ];
 

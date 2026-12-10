@@ -59,9 +59,12 @@ const ROLES = [
   { role: 'Reviewer', does: 'Reviews records and calculations they were not involved in' },
   {
     role: 'Approver',
-    does: 'Approves records, calculations and NUPRC reports they did not prepare or review',
+    does: 'Approves records and calculations they did not prepare or review; issues NUPRC reports, and approves those someone else issued',
   },
-  { role: 'Administrator', does: 'Manages facilities, members and settings; can also record' },
+  {
+    role: 'Administrator',
+    does: 'Manages facilities, members and settings; can also record and run calculations',
+  },
   {
     role: 'Organisation Owner',
     does: 'Everything in the organisation, under the same separation of duties',
@@ -76,7 +79,7 @@ const ALWAYS = [
   },
   {
     title: 'Nothing is silently changed',
-    text: 'Approved records and calculations never change: a correction is a new version. Records are never deleted.',
+    text: 'The values of approved records and calculations never change: a correction is a new version, and the old one is kept. Records are never deleted.',
   },
   {
     title: 'Everything is attributed',
