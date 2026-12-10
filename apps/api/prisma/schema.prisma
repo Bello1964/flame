@@ -937,6 +937,10 @@ model Calculation {
   /// Required for the IPCC reference-case route.
   fallbackReason    String?           @db.VarChar(2000)
   notes             String?           @db.VarChar(2000)
+  /// Created by Flame in the step that approved its activity record (§8.1): inserted
+  /// approved, by the record's approver, at the same moment. False for calculations run
+  /// by hand and reviewed on their own (before 2026-12-10).
+  approvedWithRecord Boolean          @default(false)
   /// Every input and parameter used, with values and sources, as at calculation time.
   inputs            Json
   /// Each step: formula, substituted values, result and the parameters it used.

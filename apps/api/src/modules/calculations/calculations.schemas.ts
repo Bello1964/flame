@@ -1,9 +1,7 @@
 import { z } from 'zod';
 import {
-  CALCULATION_ROUTES,
   CALCULATION_STATUSES,
   EFFICIENCY_BASES,
-  EFFICIENCY_SOURCES,
   GAS_COMPONENTS,
   type GasComponent,
 } from '@flame/shared';
@@ -79,45 +77,6 @@ export const efficiencyCreateSchema = z
 
 export const withdrawInputSchema = z.strictObject({ reason: text(2000) });
 
-export const runSchema = z
-  .strictObject({
-    route: z.enum(CALCULATION_ROUTES),
-    efficiencySource: z.enum(EFFICIENCY_SOURCES).optional(),
-    fallbackReason: text(2000).optional(),
-    notes: text(2000).optional(),
-  })
-  .superRefine((v, ctx) => {
-    if (v.route === 'COMPOSITION_FLARING' && !v.efficiencySource) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['efficiencySource'],
-        message:
-          'Choose the flare efficiency: the flare’s recorded value or the methodology default',
-      });
-    }
-    if (v.route !== 'COMPOSITION_FLARING' && v.efficiencySource) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['efficiencySource'],
-        message: 'Flare efficiency only applies to composition-based flaring',
-      });
-    }
-    if (v.route === 'IPCC_REFERENCE_FLARING' && !v.fallbackReason) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['fallbackReason'],
-        message: 'Explain why measured composition isn’t used',
-      });
-    }
-    if (v.route !== 'IPCC_REFERENCE_FLARING' && v.fallbackReason) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['fallbackReason'],
-        message: 'A fallback reason only applies to the IPCC reference case',
-      });
-    }
-  });
-
 export const calculationListQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(25),
@@ -137,5 +96,4 @@ export const requiredComment = z.strictObject({
 
 export type CompositionCreate = z.output<typeof compositionCreateSchema>;
 export type EfficiencyCreate = z.output<typeof efficiencyCreateSchema>;
-export type RunInput = z.output<typeof runSchema>;
 export type CalculationListQuery = z.output<typeof calculationListQuerySchema>;

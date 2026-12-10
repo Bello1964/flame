@@ -5,6 +5,7 @@ import {
   type CalculationAction,
   type CalculationDto,
   type CalculationEventDto,
+  type CalculationPreviewDto,
   type DataResponse,
   type FlareEfficiencyDto,
   type GasCompositionDto,
@@ -22,7 +23,6 @@ import {
   efficiencyCreateSchema,
   optionalComment,
   requiredComment,
-  runSchema,
   withdrawInputSchema,
 } from './calculations.schemas.js';
 import type { InputsService } from './inputs.service.js';
@@ -104,15 +104,15 @@ export function calculationsRouter(
       res.json(body);
     },
   );
-  router.post(
-    '/activity-records/:id/calculations',
-    requirePermission('calculation:run'),
-    async (req, res) => {
-      const { id } = parse(idParamSchema, req.params);
-      const body = parse(runSchema, req.body);
-      res.status(201).json(one(await calculations.run(callerOf(req), id, body)));
-    },
-  );
+  // Calculations are created when their activity record is approved (§7.1, §8.1); this
+  // shows, at any stage, the one it would get or what it still needs.
+  router.get('/activity-records/:id/calculation-preview', read, async (req, res) => {
+    const { id } = parse(idParamSchema, req.params);
+    const body: DataResponse<CalculationPreviewDto> = one(
+      await calculations.preview(organisationOf(req).id, id),
+    );
+    res.json(body);
+  });
 
   router.get('/calculations', requirePermission('calculation:read'), async (req, res) => {
     const query = parse(calculationListQuerySchema, req.query);

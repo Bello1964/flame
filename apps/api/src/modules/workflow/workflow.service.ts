@@ -21,6 +21,7 @@ import type { ActivityService, Caller } from '../activity/activity.service.js';
 import type { Actor } from '../facilities/facilities.service.js';
 import { recordAudit } from '../audit/audit.service.js';
 import { lockFlareSource } from '../facilities/facilities.repository.js';
+import { incomplete, type CalculationsService } from '../calculations/calculations.service.js';
 import { refusalFor, type Refusal } from './workflow.rules.js';
 import type { BulkInput } from './workflow.schemas.js';
 
@@ -91,6 +92,7 @@ export class WorkflowService {
   constructor(
     private readonly prisma: PrismaClient,
     private readonly activity: ActivityService,
+    private readonly calculations: CalculationsService,
     private readonly logger: Logger,
   ) {}
 
@@ -297,6 +299,12 @@ export class WorkflowService {
 
     if (action === 'submit') await this.blockOverlaps(tx, record, repo.COMMITTED_STATUSES);
     if (action === 'approve') await this.blockOverlaps(tx, record, ['APPROVED']);
+    // Complete records (§7.1): nothing its calculation needs may be missing when it is
+    // submitted, nor when it is approved (an input could have been withdrawn since).
+    if (action === 'submit' || action === 'approve') {
+      const missing = await this.calculations.missingFor(tx, org, id);
+      if (missing.length > 0) throw incomplete(missing);
+    }
 
     const t = TRANSITIONS[action];
     const now = new Date();
@@ -340,6 +348,8 @@ export class WorkflowService {
     if (action === 'approve' && record.revisionOfId) {
       await this.supersede(tx, caller, record.revisionOfId, id, now);
     }
+    // The approval creates the record's calculation, approved with it (§8.1).
+    if (action === 'approve') await this.calculations.createWithApproval(tx, caller, id, now);
     return t.to;
   }
 

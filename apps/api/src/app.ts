@@ -121,10 +121,10 @@ export function createApp({
   const facilities = new FacilitiesService(prisma);
   const activity = new ActivityService(prisma);
   const settings = new SettingsService(prisma);
-  const workflow = new WorkflowService(prisma, activity, logger);
   const methodology = new MethodologyService(prisma);
   const inputs = new InputsService(prisma);
   const calculations = new CalculationsService(prisma, methodology);
+  const workflow = new WorkflowService(prisma, activity, calculations, logger);
   const reporting = new ReportingService(prisma);
   const nuprc = new NuprcService(prisma);
   const issuedReports = new IssuedReportsService(prisma, nuprc);

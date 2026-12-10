@@ -1025,19 +1025,6 @@ export const sharedSchemas: Record<string, Record<string, unknown>> = {
       'submit',
     ],
   },
-  CalculationBlockedDetails: {
-    type: 'object',
-    properties: {
-      missing: {
-        type: 'array',
-        items: {
-          type: 'string',
-        },
-      },
-    },
-    required: ['missing'],
-    additionalProperties: false,
-  },
   CalculationDto: {
     type: 'object',
     properties: {
@@ -1205,6 +1192,11 @@ export const sharedSchemas: Record<string, Record<string, unknown>> = {
       status: {
         $ref: '#/components/schemas/CalculationStatus',
       },
+      approvedWithRecord: {
+        type: 'boolean',
+        description:
+          "Created and approved in the step that approved its activity record (§8.1), covered by the record's review. False for calculations run by hand before 2026-12-10.",
+      },
       activityRevised: {
         type: 'boolean',
         description:
@@ -1334,6 +1326,7 @@ export const sharedSchemas: Record<string, Record<string, unknown>> = {
       'dataQuality',
       'qualityReasons',
       'status',
+      'approvedWithRecord',
       'activityRevised',
       'submittedAt',
       'claim',
@@ -1433,6 +1426,125 @@ export const sharedSchemas: Record<string, Record<string, unknown>> = {
       'SUPERSEDED',
     ],
   },
+  CalculationPreviewDto: {
+    anyOf: [
+      {
+        type: 'object',
+        properties: {
+          ready: {
+            type: 'boolean',
+            enum: [false],
+          },
+          missing: {
+            type: 'array',
+            items: {
+              type: 'string',
+            },
+          },
+        },
+        required: ['ready', 'missing'],
+        additionalProperties: false,
+      },
+      {
+        type: 'object',
+        properties: {
+          ready: {
+            type: 'boolean',
+            enum: [true],
+          },
+          route: {
+            $ref: '#/components/schemas/CalculationRoute',
+          },
+          efficiencySource: {
+            anyOf: [
+              {
+                $ref: '#/components/schemas/EfficiencySource',
+              },
+              {
+                type: 'null',
+              },
+            ],
+          },
+          edition: {
+            type: 'object',
+            properties: {
+              id: {
+                type: 'string',
+              },
+              code: {
+                type: 'string',
+              },
+              edition: {
+                type: 'number',
+              },
+              title: {
+                type: 'string',
+              },
+            },
+            required: ['id', 'code', 'edition', 'title'],
+            additionalProperties: false,
+          },
+          gasCompositionId: {
+            anyOf: [
+              {
+                type: 'string',
+              },
+              {
+                type: 'null',
+              },
+            ],
+          },
+          flareEfficiencyId: {
+            anyOf: [
+              {
+                type: 'string',
+              },
+              {
+                type: 'null',
+              },
+            ],
+          },
+          volumeM3: {
+            type: 'string',
+          },
+          results: {
+            $ref: '#/components/schemas/CalculationResultDto',
+          },
+          steps: {
+            type: 'array',
+            items: {
+              $ref: '#/components/schemas/CalculationStepDto',
+            },
+          },
+          dataQuality: {
+            $ref: '#/components/schemas/DataQuality',
+          },
+          qualityReasons: {
+            type: 'array',
+            items: {
+              type: 'string',
+            },
+          },
+        },
+        required: [
+          'ready',
+          'route',
+          'efficiencySource',
+          'edition',
+          'gasCompositionId',
+          'flareEfficiencyId',
+          'volumeM3',
+          'results',
+          'steps',
+          'dataQuality',
+          'qualityReasons',
+        ],
+        additionalProperties: false,
+      },
+    ],
+    description:
+      'GET /activity-records/:id/calculation-preview: the calculation Flame would create if the record were approved now, worked out from the record and the inputs on file. Shown while a record is drafted (as a checklist) and reviewed (as figures). Never stored.',
+  },
   CalculationResultDto: {
     type: 'object',
     properties: {
@@ -1489,28 +1601,6 @@ export const sharedSchemas: Record<string, Record<string, unknown>> = {
   CalculationRoute: {
     type: 'string',
     enum: ['COMPOSITION_FLARING', 'COMPOSITION_VENTING', 'IPCC_REFERENCE_FLARING'],
-  },
-  CalculationRunRequest: {
-    type: 'object',
-    properties: {
-      route: {
-        $ref: '#/components/schemas/CalculationRoute',
-      },
-      efficiencySource: {
-        $ref: '#/components/schemas/EfficiencySource',
-        description: 'Composition flaring only.',
-      },
-      fallbackReason: {
-        type: 'string',
-        description: 'Required for the IPCC reference-case route.',
-      },
-      notes: {
-        type: 'string',
-      },
-    },
-    required: ['route'],
-    additionalProperties: false,
-    description: 'POST /activity-records/:id/calculations',
   },
   CalculationStatus: {
     type: 'string',
@@ -5515,6 +5605,19 @@ export const sharedSchemas: Record<string, Record<string, unknown>> = {
   RateUnit: {
     type: 'string',
     enum: ['MMSCF_PER_DAY', 'MMSM3_PER_DAY', 'SM3_PER_DAY'],
+  },
+  RecordIncompleteDetails: {
+    type: 'object',
+    properties: {
+      missing: {
+        type: 'array',
+        items: {
+          type: 'string',
+        },
+      },
+    },
+    required: ['missing'],
+    additionalProperties: false,
   },
   RecordStatus: {
     type: 'string',

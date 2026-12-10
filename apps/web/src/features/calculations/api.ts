@@ -3,7 +3,7 @@ import type {
   CalculationAction,
   CalculationDto,
   CalculationEventDto,
-  CalculationRunRequest,
+  CalculationPreviewDto,
   CalculationStatus,
   DataResponse,
   FlareEfficiencyCreate,
@@ -23,6 +23,8 @@ export const calculationKeys = {
     ['org', orgId, 'calculations', 'list', params] as const,
   detail: (orgId: string, id: string) => ['org', orgId, 'calculations', 'detail', id] as const,
   history: (orgId: string, id: string) => ['org', orgId, 'calculations', 'history', id] as const,
+  preview: (orgId: string, recordId: string) =>
+    ['org', orgId, 'calculations', 'preview', recordId] as const,
   compositions: (orgId: string, sourceId: string) =>
     ['org', orgId, 'inputs', 'compositions', sourceId] as const,
   efficiencies: (orgId: string, sourceId: string) =>
@@ -69,7 +71,12 @@ export function useEfficiencies(orgId: string, sourceId: string) {
 
 function useRefreshInputs(orgId: string) {
   const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: ['org', orgId, 'inputs'] });
+  // Previews depend on the inputs on file.
+  return () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['org', orgId, 'inputs'] }),
+      queryClient.invalidateQueries({ queryKey: ['org', orgId, 'calculations', 'preview'] }),
+    ]);
 }
 
 export function useCreateComposition(orgId: string, sourceId: string) {
@@ -180,22 +187,21 @@ function useAfterCalculationWrite(orgId: string) {
   };
 }
 
-export function useRunCalculation(orgId: string, recordId: string) {
-  const afterWrite = useAfterCalculationWrite(orgId);
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (body: CalculationRunRequest) =>
+/**
+ * What the record's calculation would be if it were approved now, or what it still needs
+ * (§7.1). The figures are the server's; the calculation itself is created at approval.
+ */
+export function useCalculationPreview(orgId: string, recordId: string, enabled = true) {
+  return useQuery({
+    queryKey: calculationKeys.preview(orgId, recordId),
+    enabled,
+    queryFn: async ({ signal }) =>
       (
-        await apiSend<DataResponse<CalculationDto>>(
-          'POST',
-          `${base(orgId)}/activity-records/${encodeURIComponent(recordId)}/calculations`,
-          body,
+        await apiGet<DataResponse<CalculationPreviewDto>>(
+          `${base(orgId)}/activity-records/${encodeURIComponent(recordId)}/calculation-preview`,
+          { signal },
         )
       ).data,
-    onSuccess: async (calc) => {
-      await afterWrite(calc);
-      await queryClient.invalidateQueries({ queryKey: ['org', orgId, 'inputs'] });
-    },
   });
 }
 

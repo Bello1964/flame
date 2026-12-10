@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, within } from '@testing-library/react';
 import type {
+  ActivityAction,
+  ActivityRecordDto,
   CalculationDto,
   MethodologyEditionDto,
   MethodologyEditionSummaryDto,
@@ -186,6 +188,7 @@ function calculation(overrides: Partial<CalculationDto> = {}): CalculationDto {
       'The flare efficiency is the methodology default (API Compendium 2009 §4.6), not a test or vendor value',
     ],
     status: 'CALCULATED',
+    approvedWithRecord: false,
     activityRevised: false,
     submittedAt: null,
     claim: null,
@@ -299,61 +302,140 @@ describe('a calculation page', () => {
   });
 });
 
-describe('calculating an approved record', () => {
-  it('explains what is missing when the calculation can’t run yet', async () => {
+/** The record page's other requests, answered as for any record. */
+function recordPage(status: ActivityRecordDto['status'], availableActions: ActivityAction[]) {
+  return [
+    on('GET', `/organisations/${ORG_A}/activity-records/${RECORD_ID}/history`, () => ({
+      status: 200,
+      body: { data: [] },
+    })),
+    on('GET', `/organisations/${ORG_A}/activity-records/${RECORD_ID}`, () => ({
+      status: 200,
+      body: { data: record({ status, availableActions }) },
+    })),
+    on('GET', `/organisations/${ORG_A}/flare-sources/${SOURCE_ID}`, () => ({
+      status: 200,
+      body: { data: source },
+    })),
+    on('GET', /\/assets\/.+$/, () => ({
+      status: 404,
+      body: { error: { code: 'NOT_FOUND', message: 'x' } },
+    })),
+    on('GET', `/organisations/${ORG_A}/settings`, () => ({
+      status: 200,
+      body: {
+        data: {
+          defaultReferenceTemperature: { value: '15', unit: 'CELSIUS' },
+          defaultReferencePressure: { value: '101.325', unit: 'KPA_ABS' },
+          defaultCompressibility: null,
+        },
+      },
+    })),
+  ];
+}
+
+const MISSING = 'A gas analysis for this flare source valid from 2026-01-10 or earlier';
+
+describe('a record’s calculation', () => {
+  it('lists what a draft still needs, and why submission was refused', async () => {
     mockApi(
       signedInAs(['DATA_ENTRY_OFFICER']),
-      on('GET', `/organisations/${ORG_A}/activity-records/${RECORD_ID}/history`, () => ({
-        status: 200,
-        body: { data: [] },
-      })),
-      on('GET', `/organisations/${ORG_A}/activity-records/${RECORD_ID}/calculations`, () => ({
-        status: 200,
-        body: { data: [] },
-      })),
-      on('POST', `/organisations/${ORG_A}/activity-records/${RECORD_ID}/calculations`, () => ({
+      ...recordPage('DRAFT', ['edit', 'submit']),
+      on(
+        'GET',
+        `/organisations/${ORG_A}/activity-records/${RECORD_ID}/calculation-preview`,
+        () => ({
+          status: 200,
+          body: { data: { ready: false, missing: [MISSING] } },
+        }),
+      ),
+      on('POST', `/organisations/${ORG_A}/activity-records/${RECORD_ID}/submit`, () => ({
         status: 409,
         body: {
           error: {
-            code: 'CALCULATION_BLOCKED',
-            message: 'This calculation can’t run until the inputs it needs are available',
-            details: {
-              missing: ['A gas analysis for this flare source valid from 2026-01-10 or earlier'],
-            },
-          },
-        },
-      })),
-      on('GET', `/organisations/${ORG_A}/activity-records/${RECORD_ID}`, () => ({
-        status: 200,
-        body: { data: record({ status: 'APPROVED', availableActions: ['revise'] }) },
-      })),
-      on('GET', `/organisations/${ORG_A}/flare-sources/${SOURCE_ID}`, () => ({
-        status: 200,
-        body: { data: source },
-      })),
-      on('GET', /\/assets\/.+$/, () => ({
-        status: 404,
-        body: { error: { code: 'NOT_FOUND', message: 'x' } },
-      })),
-      on('GET', `/organisations/${ORG_A}/settings`, () => ({
-        status: 200,
-        body: {
-          data: {
-            defaultReferenceTemperature: { value: '15', unit: 'CELSIUS' },
-            defaultReferencePressure: { value: '101.325', unit: 'KPA_ABS' },
-            defaultCompressibility: null,
+            code: 'RECORD_INCOMPLETE',
+            message: 'This record can’t be submitted until its calculation has what it needs',
+            details: { missing: [MISSING] },
           },
         },
       })),
     );
     renderApp(`/o/${ORG_A}/activity-records/${RECORD_ID}`);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Calculate emissions' }));
-    const dialog = await screen.findByRole('dialog');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Calculate' }));
+    const status = (await screen.findByText(MISSING)).closest<HTMLElement>('[role="status"]');
+    expect(status).not.toBeNull();
     expect(
-      await within(dialog).findByText(/A gas analysis for this flare source/),
-    ).toBeInTheDocument();
+      within(status as HTMLElement).getByRole('link', { name: /flare source/ }),
+    ).toHaveAttribute('href', `/o/${ORG_A}/flare-sources/${SOURCE_ID}`);
+    expect(screen.queryByRole('button', { name: 'Calculate emissions' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Submit for review' }));
+    const dialog = await screen.findByRole('alertdialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Submit for review' }));
+    const alert = await within(dialog).findByRole('alert');
+    expect(within(alert).getByText(MISSING)).toBeInTheDocument();
+  });
+
+  it('shows the figures a complete record will be approved with', async () => {
+    const c = calculation();
+    mockApi(
+      signedInAs(['APPROVER']),
+      ...recordPage('AWAITING_APPROVAL', []),
+      on(
+        'GET',
+        `/organisations/${ORG_A}/activity-records/${RECORD_ID}/calculation-preview`,
+        () => ({
+          status: 200,
+          body: {
+            data: {
+              ready: true,
+              route: c.route,
+              efficiencySource: c.efficiencySource,
+              edition: c.edition,
+              gasCompositionId: c.gasCompositionId,
+              flareEfficiencyId: null,
+              volumeM3: c.volumeM3,
+              results: c.results,
+              steps: c.steps,
+              dataQuality: c.dataQuality,
+              qualityReasons: c.qualityReasons,
+            },
+          },
+        }),
+      ),
+    );
+    renderApp(`/o/${ORG_A}/activity-records/${RECORD_ID}`);
+
+    expect(await screen.findByText(/calculated and approved with this record/)).toBeInTheDocument();
+    expect(screen.getByTitle(/Exact: 1272\.36525451841980422144 tCO₂e/)).toHaveTextContent(
+      '1,272.365',
+    );
+    expect(screen.getByText('Methodology default')).toBeInTheDocument();
+    expect(screen.getByText(/not a test or vendor value/)).toBeInTheDocument();
+  });
+
+  it('marks the version approved with the record once it is approved', async () => {
+    mockApi(
+      signedInAs(['VIEWER']),
+      ...recordPage('APPROVED', []),
+      on('GET', `/organisations/${ORG_A}/activity-records/${RECORD_ID}/calculations`, () => ({
+        status: 200,
+        body: {
+          data: [
+            calculation({
+              status: 'APPROVED',
+              approvedWithRecord: true,
+              availableActions: [],
+              approval: { byId: 'user-3', byName: 'Bola Approver', at: '2026-11-17T10:00:00.000Z' },
+            }),
+          ],
+        },
+      })),
+    );
+    renderApp(`/o/${ORG_A}/activity-records/${RECORD_ID}`);
+
+    const table = await screen.findByRole('table', { name: /Calculation versions/ });
+    expect(within(table).getByText('With the record')).toBeInTheDocument();
   });
 });
 
