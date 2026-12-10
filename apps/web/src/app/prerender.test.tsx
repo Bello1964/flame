@@ -4,7 +4,8 @@ import { hydrateRoot, type Root } from 'react-dom/client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { renderLandingPage } from '@/entry-server';
+import { PRERENDERED_PAGES, renderPage } from '@/entry-server';
+import { PRODUCT_PAGES, SITE_PAGE_META } from '@flame/shared';
 import { routes } from '@/app/router';
 import { Toaster } from '@/components/ui/sonner';
 import { createQueryClient } from '@/lib/query-client';
@@ -21,7 +22,7 @@ afterEach(() => {
 const signedIn = sessionWith([membership(ORG_A, ['VIEWER'])]);
 
 /** Puts server HTML on the page and hydrates it as main.tsx does, collecting any errors. */
-async function hydrateLanding(serverHtml: string, queryClient = createQueryClient()) {
+async function hydrateLanding(serverHtml: string, queryClient = createQueryClient(), path = '/') {
   const container = document.createElement('div');
   container.innerHTML = serverHtml.replace(/^(?:<link [^>]*\/>)*/, '');
   document.body.appendChild(container);
@@ -29,7 +30,7 @@ async function hydrateLanding(serverHtml: string, queryClient = createQueryClien
   const consoleError = vi.spyOn(console, 'error').mockImplementation((...args) => {
     errors.push(args);
   });
-  const router = createMemoryRouter(routes, { initialEntries: ['/'] });
+  const router = createMemoryRouter(routes, { initialEntries: [path] });
   try {
     await act(async () => {
       root = hydrateRoot(
@@ -52,7 +53,7 @@ async function hydrateLanding(serverHtml: string, queryClient = createQueryClien
 
 describe('pre-rendered homepage', () => {
   it('renders the page itself, not a loading screen, with every image path resolved', () => {
-    const html = renderLandingPage();
+    const html = renderPage('/');
     expect(html).toContain('id="hero-heading"');
     expect(html).toContain('Every flare reading, accounted for');
     expect(html).not.toContain('Loading…');
@@ -63,7 +64,7 @@ describe('pre-rendered homepage', () => {
   it('hydrates in the browser without a mismatch', async () => {
     // The session check is still running when the page hydrates, as in the browser.
     mockApi(on('GET', '/auth/session', () => PENDING));
-    const { errors, container } = await hydrateLanding(renderLandingPage());
+    const { errors, container } = await hydrateLanding(renderPage('/'));
     expect(errors).toEqual([]);
     expect(container.querySelector('#hero-heading')?.textContent).toContain('Every flare reading');
   });
@@ -72,7 +73,7 @@ describe('pre-rendered homepage', () => {
     mockApi(on('GET', '/auth/session', () => ({ status: 200, body: { data: signedIn } })));
     const queryClient = createQueryClient();
     queryClient.setQueryData(sessionQueryKey, signedIn);
-    const { errors, container } = await hydrateLanding(renderLandingPage(), queryClient);
+    const { errors, container } = await hydrateLanding(renderPage('/'), queryClient);
     expect(errors).toEqual([]);
     // After hydration the page switches to the signed-in actions.
     await vi.waitFor(() => {
@@ -82,7 +83,7 @@ describe('pre-rendered homepage', () => {
 
   it('hydrates without a mismatch in a later year than the build', async () => {
     mockApi(on('GET', '/auth/session', () => PENDING));
-    const html = renderLandingPage();
+    const html = renderPage('/');
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2031-06-01T00:00:00Z'));
     try {
@@ -92,4 +93,30 @@ describe('pre-rendered homepage', () => {
       vi.useRealTimers();
     }
   });
+});
+
+describe('pre-rendered product pages', () => {
+  it('pre-renders the homepage and every product page', () => {
+    expect(PRERENDERED_PAGES.map((page) => page.path)).toEqual([
+      '/',
+      ...PRODUCT_PAGES.map((page) => page.path),
+    ]);
+  });
+
+  it.each(PRODUCT_PAGES.map((page) => [page.path, page] as const))(
+    '%s renders its heading and hydrates without a mismatch',
+    async (path, page) => {
+      mockApi(on('GET', '/auth/session', () => PENDING));
+      const html = renderPage(path);
+      expect(html).toContain('id="page-heading"');
+      expect(html).not.toContain('data-visible="false"');
+      // One h1, and a breadcrumb naming the page.
+      expect(html.match(/<h1/g)).toHaveLength(1);
+      expect(html).toContain(`aria-current="page" class="text-limestone">${page.name}<`);
+      const { errors, container } = await hydrateLanding(html, createQueryClient(), path);
+      expect(errors).toEqual([]);
+      expect(container.querySelector('#page-heading')).not.toBeNull();
+      expect(document.title).toBe(SITE_PAGE_META[page.meta].title);
+    },
+  );
 });

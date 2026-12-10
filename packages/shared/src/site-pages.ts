@@ -4,9 +4,30 @@
  * app's tests can check every route in apps/web/src/app/router.tsx against it.
  */
 
+/**
+ * The product pages (SEO PR C1): fixed paths, each with its head (SITE_PAGE_META), its
+ * name in breadcrumbs, and built to HTML at build time (apps/web/scripts/prerender.js).
+ */
+export const PRODUCT_PAGES = [
+  { path: '/gas-flaring-emissions', meta: 'gasFlaring', name: 'Gas-flaring emissions' },
+  { path: '/gas-venting-emissions', meta: 'gasVenting', name: 'Gas-venting emissions' },
+  { path: '/nuprc-reporting', meta: 'nuprcReporting', name: 'NUPRC reporting' },
+  { path: '/how-it-works', meta: 'howItWorks', name: 'How it works' },
+] as const satisfies readonly { path: string; meta: string; name: string }[];
+
+export type ProductPage = (typeof PRODUCT_PAGES)[number];
+
+/** A product page's entry, by its path. */
+export function productPage<P extends ProductPage['path']>(path: P): ProductPage & { path: P } {
+  const page = PRODUCT_PAGES.find((p): p is ProductPage & { path: P } => p.path === path);
+  if (!page) throw new Error(`Unknown product page ${path}`);
+  return page;
+}
+
 /** Public pages search engines may list. */
 const PUBLIC_PAGES: readonly RegExp[] = [
   /^\/$/,
+  ...PRODUCT_PAGES.map((page) => new RegExp(`^${page.path}$`)),
   /^\/methodology$/,
   /^\/methodology\/editions\/[^/]+$/,
   /^\/docs$/,
@@ -66,6 +87,26 @@ export const SITE_PAGE_META = {
     title: 'Calculation methodology · Flame',
     description:
       'Every formula, emission factor, global warming potential and unit conversion Flame uses to calculate tCO2e, each with its source and edition.',
+  },
+  gasFlaring: {
+    title: 'Gas-flaring emissions accounting · Flame',
+    description:
+      'Record routine, non-routine and emergency flaring, standardise volumes to ISO 13443, and calculate CO2, CH4, N2O and tCO2e from the gas and the flare.',
+  },
+  gasVenting: {
+    title: 'Gas-venting emissions accounting · Flame',
+    description:
+      'Venting recorded and calculated apart from flaring: methane and CO2 from the gas composition, no combustion and no N2O, reported separately in tCO2e.',
+  },
+  nuprcReporting: {
+    title: 'NUPRC GHG inventory and flare log data · Flame',
+    description:
+      'Prepare the data for NUPRC’s quarterly GHG emissions inventory (Appendix C) and the monthly flare and vent log from approved records, as frozen snapshots.',
+  },
+  howItWorks: {
+    title: 'How Flame works: from flare source to approved tCO2e',
+    description:
+      'Flare sources, activity records, validation, calculation, three-person review and reporting: what each step of Flame records, and what is not built yet.',
   },
   docs: {
     title: 'API reference · Flame',

@@ -15,6 +15,10 @@ expect.extend(jestDomMatchers);
 // machine that can exceed Testing Library's 1 s default, which made tests flaky.
 configure({ asyncUtilTimeout: 5000 });
 
+// jsdom has no layout, so it doesn't implement scrolling; pages that scroll to the top
+// on arrival (the product pages) would otherwise log "Not implemented" on every render.
+window.scrollTo = () => undefined;
+
 // Transform and load the on-demand modules once per test file, before any test runs,
 // so the first test that renders one does not pay the compilation cost inside a wait.
 beforeAll(async () => {
