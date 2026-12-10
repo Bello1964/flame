@@ -1936,6 +1936,187 @@ export const sharedSchemas: Record<string, Record<string, unknown>> = {
     required: ['basis', 'filters', 'months'],
     additionalProperties: false,
   },
+  EnquiryCreateInput: {
+    type: 'object',
+    properties: {
+      name: {
+        type: 'string',
+      },
+      email: {
+        type: 'string',
+      },
+      organisation: {
+        type: 'string',
+      },
+      jobTitle: {
+        anyOf: [
+          {
+            type: 'string',
+          },
+          {
+            type: 'null',
+          },
+        ],
+      },
+      phone: {
+        anyOf: [
+          {
+            type: 'string',
+          },
+          {
+            type: 'null',
+          },
+        ],
+      },
+      message: {
+        type: 'string',
+      },
+      privacyAccepted: {
+        type: 'boolean',
+        enum: [true],
+        description: 'Must be true: the sender has read the privacy notice.',
+      },
+      website: {
+        type: 'string',
+      },
+    },
+    required: ['name', 'email', 'organisation', 'message', 'privacyAccepted'],
+    additionalProperties: false,
+    description:
+      "POST /enquiries. `website` is a honeypot: people leave it empty, form-filling bots don't.",
+  },
+  EnquiryDto: {
+    type: 'object',
+    properties: {
+      id: {
+        type: 'string',
+      },
+      name: {
+        type: 'string',
+      },
+      email: {
+        type: 'string',
+      },
+      organisation: {
+        type: 'string',
+      },
+      jobTitle: {
+        anyOf: [
+          {
+            type: 'string',
+          },
+          {
+            type: 'null',
+          },
+        ],
+      },
+      phone: {
+        anyOf: [
+          {
+            type: 'string',
+          },
+          {
+            type: 'null',
+          },
+        ],
+      },
+      message: {
+        type: 'string',
+      },
+      privacyNoticeVersion: {
+        type: 'string',
+      },
+      receivedAt: {
+        type: 'string',
+      },
+      readAt: {
+        anyOf: [
+          {
+            type: 'string',
+          },
+          {
+            type: 'null',
+          },
+        ],
+        description: 'When a Platform Administrator first opened it, and who; null until then.',
+      },
+      readBy: {
+        anyOf: [
+          {
+            type: 'object',
+            properties: {
+              id: {
+                type: 'string',
+              },
+              name: {
+                type: 'string',
+              },
+            },
+            required: ['id', 'name'],
+            additionalProperties: false,
+          },
+          {
+            type: 'null',
+          },
+        ],
+      },
+      deleteAfter: {
+        type: 'string',
+        description: 'When the daily job deletes it.',
+      },
+    },
+    required: [
+      'id',
+      'name',
+      'email',
+      'organisation',
+      'jobTitle',
+      'phone',
+      'message',
+      'privacyNoticeVersion',
+      'receivedAt',
+      'readAt',
+      'readBy',
+      'deleteAfter',
+    ],
+    additionalProperties: false,
+  },
+  EnquirySummaryDto: {
+    type: 'object',
+    properties: {
+      id: {
+        type: 'string',
+      },
+      name: {
+        type: 'string',
+      },
+      email: {
+        type: 'string',
+      },
+      organisation: {
+        type: 'string',
+      },
+      excerpt: {
+        type: 'string',
+      },
+      receivedAt: {
+        type: 'string',
+      },
+      readAt: {
+        anyOf: [
+          {
+            type: 'string',
+          },
+          {
+            type: 'null',
+          },
+        ],
+      },
+    },
+    required: ['id', 'name', 'email', 'organisation', 'excerpt', 'receivedAt', 'readAt'],
+    additionalProperties: false,
+    description: 'One row of the inbox: the message is shortened.',
+  },
   FacilityDto: {
     type: 'object',
     properties: {

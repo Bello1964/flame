@@ -26,6 +26,11 @@ export const pages = {
   reportPrint: () => import('@/pages/report-print-page'),
   nuprcReports: () => import('@/pages/nuprc-reports-page'),
   issuedReport: () => import('@/pages/issued-report-page'),
+  adminEnquiries: () => import('@/pages/admin-enquiries-page'),
+  contact: () => import('@/pages/contact-page'),
+  about: () => import('@/pages/about-page'),
+  privacy: () => import('@/pages/privacy-page'),
+  terms: () => import('@/pages/terms-page'),
 };
 
 export type PageName = keyof typeof pages;

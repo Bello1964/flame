@@ -7,6 +7,8 @@ import { createLogger } from './lib/logger.js';
 import { createPrismaClient } from './lib/prisma.js';
 import { EmailWorker } from './modules/email/email-worker.js';
 import { createEmailSender } from './modules/email/senders.js';
+import { EnquiriesService } from './modules/enquiries/enquiries.service.js';
+import { EnquiryRetentionJob } from './modules/enquiries/retention-job.js';
 
 const env = loadEnv();
 const logger = createLogger(env.LOG_LEVEL);
@@ -29,7 +31,23 @@ if (config.isProduction && !serveWebApp) {
   logger.warn({ webAppDir }, 'Web app build not found: serving the API only');
 }
 
-const app = createApp({ logger, prisma, config, ...(serveWebApp ? { webAppDir } : {}) });
+const enquiries = new EnquiriesService(prisma, {
+  notifyEmail: config.enquiries.notifyEmail,
+  webOrigin: config.webOrigin,
+});
+if (!config.enquiries.notifyEmail) {
+  logger.warn(
+    'ENQUIRY_NOTIFY_EMAIL is not set: contact-form enquiries are stored, nobody is emailed',
+  );
+}
+
+const app = createApp({
+  logger,
+  prisma,
+  config,
+  enquiries,
+  ...(serveWebApp ? { webAppDir } : {}),
+});
 
 const server = app.listen(env.PORT, () => {
   logger.info({ port: env.PORT }, 'API listening');
@@ -42,10 +60,15 @@ if (config.email.mode === 'dev-mailbox') {
 const emailWorker = new EmailWorker(prisma, createEmailSender(config.email), logger);
 emailWorker.start();
 
+// Deletes contact-form enquiries 24 months after they were received.
+const enquiryRetention = new EnquiryRetentionJob(enquiries, logger);
+enquiryRetention.start();
+
 async function shutdown(signal: string): Promise<void> {
   logger.info({ signal }, 'Shutting down');
   server.close();
   await emailWorker.stop();
+  await enquiryRetention.stop();
   await prisma.$disconnect();
   process.exit(0);
 }

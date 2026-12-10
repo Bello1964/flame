@@ -28,6 +28,10 @@ export const SYSTEM_SCOPE_REASONS = [
   'platform-admin',
   /** Delivering queued emails, some of which belong to organisation invitations. */
   'email-worker',
+  /** Storing an enquiry from the public contact form (enquiries belong to no organisation). */
+  'enquiry-form',
+  /** The daily job that deletes enquiries past their retention period. */
+  'enquiry-retention',
   /** Whether a removed member still belongs to any organisation. */
   'membership-check',
   /** Operator scripts and seeding, run outside the API. */

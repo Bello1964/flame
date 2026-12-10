@@ -1,6 +1,8 @@
 import type { EmailTemplate, Prisma } from '../../generated/prisma/client.js';
 import type { Db } from '../audit/audit.service.js';
 import type {
+  EnquiryNotificationPayload,
+  EnquiryReceivedPayload,
   OrganisationInvitationPayload,
   PasswordChangedPayload,
   PasswordResetPayload,
@@ -11,10 +13,13 @@ export type OutboxEmail =
   | { template: 'ORGANISATION_INVITATION'; payload: OrganisationInvitationPayload }
   | { template: 'PLATFORM_ADMIN_INVITATION'; payload: PlatformAdminInvitationPayload }
   | { template: 'PASSWORD_RESET'; payload: PasswordResetPayload }
-  | { template: 'PASSWORD_CHANGED'; payload: PasswordChangedPayload };
+  | { template: 'PASSWORD_CHANGED'; payload: PasswordChangedPayload }
+  | { template: 'ENQUIRY_NOTIFICATION'; payload: EnquiryNotificationPayload }
+  | { template: 'ENQUIRY_RECEIVED'; payload: EnquiryReceivedPayload };
 
 /** What a queued email belongs to: the worker skips it once that is no longer usable. */
-export type OutboxSubject = { invitationId: string } | { passwordResetId: string } | null;
+export type OutboxSubject =
+  { invitationId: string } | { passwordResetId: string } | { enquiryId: string } | null;
 
 /**
  * Queues an email. Pass the transaction client so the email is queued only if the change
@@ -43,6 +48,20 @@ export function withoutLink(payload: Prisma.JsonValue): Prisma.InputJsonValue {
   if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return {};
   const rest = Object.fromEntries(Object.entries(payload).filter(([key]) => key !== 'link'));
   return { ...rest, linkErased: true };
+}
+
+/** Templates whose whole payload is personal data from the contact form. */
+const ENQUIRY_TEMPLATES: readonly EmailTemplate[] = ['ENQUIRY_NOTIFICATION', 'ENQUIRY_RECEIVED'];
+
+/**
+ * What is kept of a payload once the email has left the outbox (sent, cancelled or failed):
+ * nothing of an enquiry's emails, and everything but the link of the others.
+ */
+export function payloadAfterDelivery(
+  template: EmailTemplate,
+  payload: Prisma.JsonValue,
+): Prisma.InputJsonValue {
+  return ENQUIRY_TEMPLATES.includes(template) ? { erased: true } : withoutLink(payload);
 }
 
 /**

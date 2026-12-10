@@ -1,5 +1,5 @@
 import { Router, type RequestHandler } from 'express';
-import { PRODUCT_PAGES } from '@flame/shared';
+import { CONTACT_PATH, PRODUCT_PAGES } from '@flame/shared';
 
 /**
  * Search-engine basics for the public site (docs/roadmap SEO programme, PR A): one canonical
@@ -42,6 +42,7 @@ export interface SitemapEntry {
 const STATIC_SITEMAP: readonly SitemapEntry[] = [
   { path: '/' },
   ...PRODUCT_PAGES.map((page) => ({ path: page.path })),
+  { path: CONTACT_PATH },
   { path: '/methodology' },
   { path: '/docs' },
 ];

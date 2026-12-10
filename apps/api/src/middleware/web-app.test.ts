@@ -427,3 +427,36 @@ describe('product pages (SEO PR C1)', () => {
     }
   });
 });
+
+describe('contact and draft pages (SEO PR C2)', () => {
+  const ORIGIN = 'https://flameops.app';
+  const canonical = makeApp({
+    webAppDir: dist,
+    config: { ...testConfig, webOrigin: ORIGIN, publicOrigin: ORIGIN, trustProxy: 1 },
+  });
+  const get = (url: string) =>
+    request(canonical)
+      .get(url)
+      .set('X-Forwarded-Host', 'flameops.app')
+      .set('X-Forwarded-Proto', 'https');
+
+  it('lists /contact with its own head and canonical address', async () => {
+    const res = await get('/contact');
+    expect(res.status).toBe(200);
+    expect(res.headers['x-robots-tag']).toBeUndefined();
+    expect(res.text).toContain(`<title>${SITE_PAGE_META.contact.title}</title>`);
+    expect(res.text).toContain(`<link rel="canonical" href="${ORIGIN}/contact" />`);
+  });
+
+  it.each([
+    ['/about', SITE_PAGE_META.about.title],
+    ['/privacy', SITE_PAGE_META.privacy.title],
+    ['/terms', SITE_PAGE_META.terms.title],
+  ])('keeps the draft %s out of search results, with its own title', async (url, title) => {
+    const res = await get(url);
+    expect(res.status).toBe(200);
+    expect(res.headers['x-robots-tag']).toBe('noindex');
+    expect(res.text).toContain(`<title>${title}</title>`);
+    expect(res.text).not.toContain('rel="canonical"');
+  });
+});

@@ -1,3 +1,4 @@
+import { Link } from 'react-router';
 import type { CSSProperties } from 'react';
 import { Mail } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -5,7 +6,6 @@ import flareDusk from '@/assets/landing/flare3.webp';
 import { PrimaryAction } from './primary-action';
 import { GHOST_ON_DARK, WRAP } from './styles';
 import { cn } from '@/lib/utils';
-import { CONTACT_EMAIL } from '@/lib/brand';
 
 const rise = (ms: number) => ({ '--rise-delay': `${String(ms)}ms` }) as CSSProperties;
 
@@ -118,10 +118,10 @@ export function Hero() {
         <div className="flame-rise mt-10 flex flex-wrap gap-3" style={rise(300)}>
           <PrimaryAction />
           <Button asChild size="lg" variant="outline" className={GHOST_ON_DARK}>
-            <a href={`mailto:${CONTACT_EMAIL}?subject=Flame`}>
+            <Link to="/contact">
               <Mail aria-hidden />
               Talk to us
-            </a>
+            </Link>
           </Button>
         </div>
         <IllustrativeReading />

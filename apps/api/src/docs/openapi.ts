@@ -1,3 +1,7 @@
+import {
+  enquiryCreateSchema,
+  enquiryListQuerySchema,
+} from '../modules/enquiries/enquiries.schemas.js';
 import { z } from 'zod';
 import {
   CALCULATION_ACTIONS,
@@ -327,6 +331,18 @@ export const DOCUMENTED_ROUTES: DocumentedRoute[] = [
     errors: [429],
   },
   {
+    method: 'post',
+    path: '/enquiries',
+    tag: 'Contact',
+    summary: 'Send an enquiry from the contact form',
+    description:
+      'Stores the enquiry (kept 24 months, then deleted), emails the configured notification address and sends the sender a receipt that contains nothing they typed. `privacyAccepted` must be true. `website` is a honeypot: when filled, the answer is the same and nothing is stored. Rate-limited per IP and per sender address.',
+    access: 'public',
+    body: enquiryCreateSchema,
+    response: { kind: 'accepted' },
+    errors: [429],
+  },
+  {
     method: 'patch',
     path: '/account',
     tag: 'Account',
@@ -470,6 +486,27 @@ export const DOCUMENTED_ROUTES: DocumentedRoute[] = [
   },
 
   // ─── Platform administration ───────────────────────────────────────────────
+  {
+    method: 'get',
+    path: '/admin/enquiries',
+    tag: 'Platform administration',
+    summary: 'List contact-form enquiries',
+    description: 'Newest first, with a short excerpt of each message.',
+    access: 'platform-admin',
+    query: enquiryListQuerySchema,
+    response: page('EnquirySummaryDto'),
+  },
+  {
+    method: 'get',
+    path: '/admin/enquiries/:enquiryId',
+    tag: 'Platform administration',
+    summary: 'Read an enquiry',
+    description:
+      'The first time a Platform Administrator opens an enquiry, the time and reader are recorded and audited.',
+    access: 'platform-admin',
+    response: data('EnquiryDto'),
+    errors: [404],
+  },
   {
     method: 'get',
     path: '/admin/organisations',

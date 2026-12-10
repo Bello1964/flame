@@ -18,9 +18,32 @@ import { WRAP } from './styles';
  * every claim describes what the product does today; what is not built is said plainly.
  */
 
-/** A page's frame; `page` is its entry in PRODUCT_PAGES (title, breadcrumb name). */
+/** A product page's frame; `page` is its entry in PRODUCT_PAGES (title, breadcrumb name). */
 export function ProductPageFrame({ page, children }: { page: ProductPage; children: ReactNode }) {
-  useDocumentTitle(SITE_PAGE_META[page.meta].title);
+  return (
+    <PublicPageShell title={SITE_PAGE_META[page.meta].title} current={page.path}>
+      {children}
+    </PublicPageShell>
+  );
+}
+
+/**
+ * The frame every public page below the homepage shares: header, the page, links to the
+ * product pages (all but `current`), the closing call to action unless the page is itself
+ * the contact form, and the footer.
+ */
+export function PublicPageShell({
+  title,
+  current,
+  closingCta = true,
+  children,
+}: {
+  title: string;
+  current?: string;
+  closingCta?: boolean;
+  children: ReactNode;
+}) {
+  useDocumentTitle(title);
   // While a visitor reads, fetch the app's pages so signing in lands instantly.
   useEffect(preloadAllPagesWhenIdle, []);
 
@@ -35,8 +58,8 @@ export function ProductPageFrame({ page, children }: { page: ProductPage; childr
       <LandingHeader />
       <main id="main">
         {children}
-        <RelatedPages current={page.path} />
-        <ClosingCta />
+        <RelatedPages current={current} />
+        {closingCta && <ClosingCta />}
       </main>
       <LandingFooter />
     </div>
@@ -221,7 +244,7 @@ const RELATED_LEDE: Record<ProductPage['path'], string> = {
 };
 
 /** Links to the other product pages and the methodology. */
-function RelatedPages({ current }: { current: ProductPage['path'] }) {
+function RelatedPages({ current }: { current: string | undefined }) {
   const others = PRODUCT_PAGES.filter((page) => page.path !== current);
   return (
     <nav

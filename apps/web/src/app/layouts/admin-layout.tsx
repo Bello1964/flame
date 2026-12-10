@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { BookOpen, Building2, Factory, ShieldCheck, UserCog, UserRound } from 'lucide-react';
+import { BookOpen, Building2, Factory, Inbox, ShieldCheck, UserCog, UserRound } from 'lucide-react';
 import { useCurrentSession } from '@/features/auth/require-auth';
 import { NoOrganisationNotice } from '@/features/auth/no-organisation-notice';
 import { preloadAllPagesWhenIdle } from '../lazy-pages';
@@ -39,6 +39,12 @@ export function AdminLayout() {
             label: 'Platform administrators',
             icon: <UserCog aria-hidden />,
             page: 'adminPlatformAdmins' as const,
+          },
+          {
+            to: '/admin/enquiries',
+            label: 'Enquiries',
+            icon: <Inbox aria-hidden />,
+            page: 'adminEnquiries' as const,
           },
         ]
       : []),

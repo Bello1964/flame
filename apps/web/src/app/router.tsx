@@ -25,6 +25,28 @@ export const routes: RouteObject[] = [
     const Page = PRODUCT_PAGE_COMPONENTS[page.path];
     return { path: page.path, element: <Page />, errorElement: <RouteErrorPage /> };
   }),
+  // Public: the contact form.
+  {
+    path: '/contact',
+    errorElement: <RouteErrorPage />,
+    lazy: async () => ({ Component: (await pages.contact()).ContactPage }),
+  },
+  // Public but unlisted until approved: the draft About, Privacy and Terms pages.
+  {
+    path: '/about',
+    errorElement: <RouteErrorPage />,
+    lazy: async () => ({ Component: (await pages.about()).AboutPage }),
+  },
+  {
+    path: '/privacy',
+    errorElement: <RouteErrorPage />,
+    lazy: async () => ({ Component: (await pages.privacy()).PrivacyPage }),
+  },
+  {
+    path: '/terms',
+    errorElement: <RouteErrorPage />,
+    lazy: async () => ({ Component: (await pages.terms()).TermsPage }),
+  },
   { path: '/login', element: <LoginPage />, errorElement: <RouteErrorPage /> },
   // Public: the calculation methodology, every published edition.
   {
@@ -108,6 +130,18 @@ export const routes: RouteObject[] = [
           {
             path: 'account',
             lazy: async () => ({ Component: (await pages.account()).AccountPage }),
+          },
+          {
+            path: 'admin/enquiries',
+            lazy: async () => ({
+              Component: (await pages.adminEnquiries()).AdminEnquiriesPage,
+            }),
+          },
+          {
+            path: 'admin/enquiries/:enquiryId',
+            lazy: async () => ({
+              Component: (await pages.adminEnquiries()).AdminEnquiriesPage,
+            }),
           },
           {
             path: 'admin/platform-admins',

@@ -48,6 +48,27 @@ export const passwordChangedPayloadSchema = z.object({
 });
 export type PasswordChangedPayload = z.infer<typeof passwordChangedPayloadSchema>;
 
+/** A new contact-form enquiry, to the configured notification address. */
+export const enquiryNotificationPayloadSchema = z.object({
+  name: z.string(),
+  email: z.string(),
+  organisation: z.string(),
+  jobTitle: z.string().nullable(),
+  phone: z.string().nullable(),
+  message: z.string(),
+  receivedAt: z.string(),
+  /** The enquiry in the Platform Administrator inbox (no personal data in the address). */
+  link: z.string().optional(),
+});
+export type EnquiryNotificationPayload = z.infer<typeof enquiryNotificationPayloadSchema>;
+
+/**
+ * The sender's receipt. It carries nothing the sender typed (not even the name), so the
+ * form cannot be used to send someone else a message through Flame.
+ */
+export const enquiryReceivedPayloadSchema = z.object({ receivedAt: z.string() });
+export type EnquiryReceivedPayload = z.infer<typeof enquiryReceivedPayloadSchema>;
+
 export interface RenderedEmail {
   subject: string;
   html: string;
@@ -191,6 +212,51 @@ function passwordChanged(p: PasswordChangedPayload): RenderedEmail {
   return { subject, html, text };
 }
 
+function enquiryNotification(p: EnquiryNotificationPayload): RenderedEmail {
+  const received = formatUtc(p.receivedAt);
+  const subject = `New enquiry from ${p.name} (${p.organisation})`;
+  const footer =
+    'Sent because this address is set as ENQUIRY_NOTIFY_EMAIL. The enquiry is deleted automatically 24 months after it was received.';
+  const details: [string, string | null][] = [
+    ['Name', p.name],
+    ['Email', p.email],
+    ['Organisation', p.organisation],
+    ['Job title', p.jobTitle],
+    ['Phone', p.phone],
+    ['Received', received],
+  ];
+  const shown = details.filter((d): d is [string, string] => d[1] !== null);
+  const html = layout(
+    'New enquiry',
+    [
+      shown.map(([k, v]) => `<strong>${escapeHtml(k)}:</strong> ${escapeHtml(v)}`).join('<br>'),
+      escapeHtml(p.message).replaceAll('\n', '<br>'),
+    ],
+    { link: p.link, label: 'Open it in Flame' },
+    footer,
+  );
+  const text = [
+    shown.map(([k, v]) => `${k}: ${v}`).join('\n'),
+    p.message,
+    textLink({ link: p.link, label: 'Open it in Flame' }),
+    footer,
+  ].join('\n\n');
+  return { subject, html, text };
+}
+
+function enquiryReceived(p: EnquiryReceivedPayload): RenderedEmail {
+  const subject = 'We received your message to Flame';
+  const footer =
+    'If you did not send a message from the Flame website, someone may have used your email address; you can ignore this email.';
+  const lines = [
+    `Thank you for writing to Flame. We received your message on ${formatUtc(p.receivedAt)} and will reply to this address.`,
+    'We keep enquiries for 24 months and then delete them, as our privacy notice explains.',
+  ];
+  const html = layout('Your message reached us', lines.map(escapeHtml), null, footer);
+  const text = [...lines, footer].join('\n\n');
+  return { subject, html, text };
+}
+
 /** Renders an outbox row. Throws if the stored payload doesn't match its template. */
 export function renderEmail(template: EmailTemplate, payload: unknown): RenderedEmail {
   switch (template) {
@@ -202,5 +268,9 @@ export function renderEmail(template: EmailTemplate, payload: unknown): Rendered
       return passwordReset(passwordResetPayloadSchema.parse(payload));
     case 'PASSWORD_CHANGED':
       return passwordChanged(passwordChangedPayloadSchema.parse(payload));
+    case 'ENQUIRY_NOTIFICATION':
+      return enquiryNotification(enquiryNotificationPayloadSchema.parse(payload));
+    case 'ENQUIRY_RECEIVED':
+      return enquiryReceived(enquiryReceivedPayloadSchema.parse(payload));
   }
 }
