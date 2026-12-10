@@ -118,6 +118,37 @@ describe('the draft legal pages', () => {
     expect(document.body).toHaveTextContent(/24 months from when we receive it/);
     expect(document.body).toHaveTextContent(/__Host-flame_sid/);
   });
+
+  describe('the analytics switch', () => {
+    const KEY = 'phc_abcdefghijklmnopqrstuvwxyz0123';
+    afterEach(() => {
+      document.head.querySelector('meta[name="flame-analytics-key"]')?.remove();
+      window.localStorage.clear();
+    });
+
+    it('declares PostHog and lets the visitor turn analytics off and on in this browser', async () => {
+      const meta = document.createElement('meta');
+      meta.name = 'flame-analytics-key';
+      meta.content = KEY;
+      document.head.append(meta);
+      mockApi(signedOut);
+      renderApp('/privacy');
+      await screen.findByRole('heading', { level: 2, name: /analytics on the public pages/i });
+      expect(document.body).toHaveTextContent(/PostHog/);
+      expect(screen.getByRole('status')).toHaveTextContent(/analytics is on in this browser/i);
+      fireEvent.click(screen.getByRole('button', { name: /turn analytics off/i }));
+      expect(screen.getByRole('status')).toHaveTextContent(/turned off in this browser/i);
+      expect(window.localStorage.getItem('flame-analytics-off')).toBe('1');
+      fireEvent.click(screen.getByRole('button', { name: /turn analytics back on/i }));
+      expect(window.localStorage.getItem('flame-analytics-off')).toBeNull();
+    });
+
+    it('says so when analytics is not switched on for the site', async () => {
+      mockApi(signedOut);
+      renderApp('/privacy');
+      expect(await screen.findByRole('status')).toHaveTextContent(/not switched on/i);
+    });
+  });
 });
 
 const ADMIN = { ...ADA, isPlatformAdmin: true };

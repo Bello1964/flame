@@ -1,5 +1,6 @@
 import express, { Router, type Express } from 'express';
 import helmet from 'helmet';
+import { POSTHOG_API_HOST } from '@flame/shared';
 import cookieParser from 'cookie-parser';
 import { pinoHttp } from 'pino-http';
 import type { Logger } from 'pino';
@@ -95,6 +96,8 @@ export function createApp({
       contentSecurityPolicy: {
         directives: {
           scriptSrc: ["'self'", SWAGGER_UI_CDN],
+          // PostHog (EU) events, only when analytics is configured (§7.5); no scripts.
+          connectSrc: config.posthogKey ? ["'self'", POSTHOG_API_HOST] : ["'self'"],
           styleSrc: ["'self'", "'unsafe-inline'", SWAGGER_UI_CDN],
         },
       },
@@ -168,6 +171,7 @@ export function createApp({
     app.use(
       webAppRouter(webAppDir, {
         publicOrigin: config.publicOrigin,
+        analyticsKey: config.posthogKey,
         findPublishedEdition: (id) => methodology.findPublishedSummary(id),
       }),
     );

@@ -7,7 +7,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import express from 'express';
 import { pinoHttp } from 'pino-http';
 import request from 'supertest';
-import { PRODUCT_PAGES, SITE_PAGE_META } from '@flame/shared';
+import { ANALYTICS_META_NAME, PRODUCT_PAGES, SITE_PAGE_META } from '@flame/shared';
 import {
   approvedMethodology,
   createUser,
@@ -458,5 +458,42 @@ describe('contact and draft pages (SEO PR C2)', () => {
     expect(res.headers['x-robots-tag']).toBe('noindex');
     expect(res.text).toContain(`<title>${title}</title>`);
     expect(res.text).not.toContain('rel="canonical"');
+  });
+});
+
+describe('analytics (SEO PR D)', () => {
+  const KEY = 'phc_abcdefghijklmnopqrstuvwxyz0123';
+  const withKey = makeApp({ webAppDir: dist, config: { ...testConfig, posthogKey: KEY } });
+
+  it('gives every page the project key and lets the page reach PostHog EU only', async () => {
+    for (const url of ['/', '/contact', '/login']) {
+      const res = await request(withKey).get(url);
+      expect(res.text, url).toContain(`<meta name="${ANALYTICS_META_NAME}" content="${KEY}" />`);
+      const csp = res.headers['content-security-policy'] ?? '';
+      expect(csp).toMatch(/connect-src 'self' https:\/\/eu\.i\.posthog\.com(;|$)/);
+      // No PostHog scripts: the library is bundled, and loads nothing from elsewhere.
+      expect(csp).not.toMatch(/script-src[^;]*posthog/);
+    }
+  });
+
+  it('is off without a key: no meta, and the page may connect only to its own origin', async () => {
+    const res = await request(app).get('/');
+    expect(res.text).not.toContain(ANALYTICS_META_NAME);
+    expect(res.headers['content-security-policy']).toMatch(/connect-src 'self'(;|$)/);
+  });
+
+  it('leaves out a key that is not a project key', async () => {
+    const router = express();
+    router.use(pinoHttp({ logger }));
+    router.use(
+      webAppRouter(dist, {
+        publicOrigin: null,
+        analyticsKey: 'phc_x" onload="alert(1)',
+        findPublishedEdition: () => Promise.resolve(null),
+      }),
+    );
+    const res = await request(router).get('/');
+    expect(res.text).not.toContain(ANALYTICS_META_NAME);
+    expect(res.text).not.toContain('onload');
   });
 });

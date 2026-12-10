@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { POSTHOG_KEY_PATTERN } from '@flame/shared';
 
 /** An optional setting; an empty value (as in .env.example) counts as not set. */
 const optionalSetting = z.preprocess(
@@ -46,6 +47,18 @@ const envSchema = z
     ENQUIRY_NOTIFY_EMAIL: z.preprocess(
       (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
       z.string().trim().toLowerCase().pipe(z.email()).optional(),
+    ),
+    /**
+     * PostHog project API key (phc_…). Product analytics on the public pages is off until
+     * it is set (§7.5). Public by design: it is sent to every browser.
+     */
+    POSTHOG_KEY: z.preprocess(
+      (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+      z
+        .string()
+        .trim()
+        .regex(POSTHOG_KEY_PATTERN, 'must be a PostHog project API key (phc_…)')
+        .optional(),
     ),
   })
   .superRefine((env, ctx) => {
@@ -140,6 +153,8 @@ export interface AppConfig {
     /** Receipts to senders per rolling hour, all addresses together. */
     maxReceiptsPerHour: number;
   };
+  /** PostHog project key, or null: analytics off. */
+  posthogKey: string | null;
 }
 
 export function toAppConfig(env: Env): AppConfig {
@@ -172,5 +187,6 @@ export function toAppConfig(env: Env): AppConfig {
       rateLimit: { windowMs: 3_600_000, maxPerIp: 5, maxPerEmail: 3 },
       maxReceiptsPerHour: 50,
     },
+    posthogKey: env.POSTHOG_KEY ?? null,
   };
 }

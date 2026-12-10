@@ -1,13 +1,14 @@
 import { Link } from 'react-router';
 import { ENQUIRY_RETENTION_MONTHS, PRIVACY_NOTICE_VERSION, SITE_PAGE_META } from '@flame/shared';
+import { AnalyticsChoice } from '@/features/analytics/analytics-choice';
 import { Clause, LegalPage, ToConfirm } from '@/features/landing/legal-page';
 import { OPERATOR } from '@/lib/brand';
 
 /*
  * /privacy (draft). Facts checked against the code on 2026-12-10: the contact form
  * (apps/api/src/modules/enquiries), sessions and the audit log (ARCHITECTURAL_WORKFLOW.md
- * §9, §11), the only cookie (__Host-flame_sid), and the hosting regions (Heroku EU, Neon
- * AWS eu-central-1). Written for the Nigeria Data Protection Act 2023; a lawyer should
+ * §9, §11), the only cookie (__Host-flame_sid), analytics (lib/analytics.ts, §7.5), and the
+ * hosting regions (Heroku EU, Neon AWS eu-central-1, PostHog EU). Written for the Nigeria Data Protection Act 2023; a lawyer should
  * review it before it is published.
  */
 
@@ -96,11 +97,56 @@ export function PrivacyPage() {
           Flame sets one cookie, and only when you sign in: <code>__Host-flame_sid</code>, which
           keeps you signed in. It is strictly necessary, holds a random token rather than any
           personal data, cannot be read by scripts, and expires when you sign out, after an hour
-          without activity, or after twelve hours at most. Flame uses no advertising cookies.
+          without activity, or after twelve hours at most. Flame uses no advertising cookies, and
+          its analytics uses no cookies at all (section 5).
+        </p>
+        <p>
+          If you turn analytics off in section 5, your browser remembers that choice in its local
+          storage, under <code>flame-analytics-off</code>. Nothing else is stored in your browser
+          for analytics.
         </p>
       </Clause>
 
-      <Clause id="where" title="5. Where your data is kept, and who helps us">
+      <Clause id="analytics" title="5. Analytics on the public pages">
+        <p>
+          To learn which pages are useful, Flame counts visits to its public pages (such as the home
+          page, the product pages, the methodology and the contact page) with{' '}
+          <strong>PostHog</strong>, in PostHog’s European Union region. Sign-in pages, links sent by
+          email and everything inside the signed-in application are never counted.
+        </p>
+        <p>
+          <strong>What is sent:</strong> the page’s address without anything after a <code>?</code>{' '}
+          or <code>#</code>; the website that sent you, without the page on it; your browser and its
+          version, operating system, device type, screen and window size, language and time zone;
+          and a random number for the open browser tab, held only in memory and gone when the tab
+          closes. Campaign tags and search terms in an address, page titles, session recordings,
+          clicks, keystrokes and form contents are not collected, and a visit is never linked to
+          your name, your email address or a Flame account.
+        </p>
+        <p>
+          <strong>No cookies:</strong> PostHog runs in its cookieless mode. To tell one visitor from
+          another during a day, PostHog’s servers combine your IP address and browser details with a
+          secret that changes every day and keep only a one-way hash of the result; PostHog does not
+          link visits on different days. PostHog is set to discard IP addresses rather than store
+          them.{' '}
+          <ToConfirm>
+            whether PostHog derives an approximate location (country, city) before discarding the IP
+            address, and how long it keeps the events
+          </ToConfirm>
+        </p>
+        <p>
+          <strong>Why, and on what basis:</strong> our legitimate interest in knowing which pages
+          visitors find useful, so we can improve them. Because nothing is stored on your device and
+          we do not use what is kept to identify anyone, we do not ask for consent first.
+        </p>
+        <p>
+          <strong>Turning it off:</strong> if your browser sends the Global Privacy Control or Do
+          Not Track signal, Flame sends nothing from it. You can also turn analytics off here:
+        </p>
+        <AnalyticsChoice />
+      </Clause>
+
+      <Clause id="where" title="6. Where your data is kept, and who helps us">
         <p>These providers process personal data for us, under their own security terms:</p>
         <ul>
           <li>
@@ -119,6 +165,10 @@ export function PrivacyPage() {
             <strong>Google</strong> (Gmail), the operator’s mailbox, which receives enquiry
             notifications.
           </li>
+          <li>
+            <strong>PostHog</strong>, which counts visits to the public pages (section 5), in its
+            European Union region.
+          </li>
         </ul>
         <p>
           These providers are outside Nigeria, so your data is transferred abroad. We rely on their
@@ -128,7 +178,7 @@ export function PrivacyPage() {
         <p>We do not sell personal data or share it for advertising.</p>
       </Clause>
 
-      <Clause id="rights" title="6. Your rights">
+      <Clause id="rights" title="7. Your rights">
         <p>Under the Nigeria Data Protection Act 2023 you may ask us to:</p>
         <ul>
           <li>tell you what personal data we hold about you and give you a copy;</li>
@@ -150,7 +200,7 @@ export function PrivacyPage() {
         </p>
       </Clause>
 
-      <Clause id="security" title="7. Security">
+      <Clause id="security" title="8. Security">
         <p>
           Flame is served only over HTTPS. Passwords are stored as one-way hashes. Each
           organisation’s data is kept apart by the application and again by the database itself, and
@@ -158,7 +208,7 @@ export function PrivacyPage() {
         </p>
       </Clause>
 
-      <Clause id="changes" title="8. Changes to this notice">
+      <Clause id="changes" title="9. Changes to this notice">
         <p>
           When this notice changes, the date at the top changes too, and the contact form records
           which version each sender agreed to (this one: <code>{PRIVACY_NOTICE_VERSION}</code>). See
