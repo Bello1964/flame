@@ -9,6 +9,8 @@ import { LandingPage } from '@/pages/landing-page';
 import { LoginPage } from '@/pages/login-page';
 import { OrganisationRedirectPage } from '@/pages/organisation-redirect-page';
 import { NotFoundPage } from '@/pages/not-found-page';
+import { PRODUCT_PAGES } from '@flame/shared';
+import { PRODUCT_PAGE_COMPONENTS } from '@/pages/product-pages';
 
 /*
  * Sign-in, the session guard and the app shell are in the main bundle so the first
@@ -18,6 +20,11 @@ import { NotFoundPage } from '@/pages/not-found-page';
 export const routes: RouteObject[] = [
   // Public: everyone can read the landing page, signed in or not.
   { path: '/', element: <LandingPage />, errorElement: <RouteErrorPage /> },
+  // Public: the product pages, pre-rendered like the landing page.
+  ...PRODUCT_PAGES.map((page): RouteObject => {
+    const Page = PRODUCT_PAGE_COMPONENTS[page.path];
+    return { path: page.path, element: <Page />, errorElement: <RouteErrorPage /> };
+  }),
   { path: '/login', element: <LoginPage />, errorElement: <RouteErrorPage /> },
   // Public: the calculation methodology, every published edition.
   {

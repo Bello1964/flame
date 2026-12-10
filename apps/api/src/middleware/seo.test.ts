@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { PRODUCT_PAGES } from '@flame/shared';
 import request from 'supertest';
 import {
   approvedMethodology,
@@ -90,6 +91,9 @@ describe('robots.txt and sitemap.xml', () => {
     expect(res.text).toContain('<loc>https://flameops.app/</loc>');
     expect(res.text).toContain('<loc>https://flameops.app/methodology</loc>');
     expect(res.text).toContain('<loc>https://flameops.app/docs</loc>');
+    for (const page of PRODUCT_PAGES) {
+      expect(res.text).toContain(`<loc>https://flameops.app${page.path}</loc>`);
+    }
     expect(res.text).toMatch(
       new RegExp(
         `<loc>https://flameops.app/methodology/editions/${approved}</loc><lastmod>\\d{4}-\\d{2}-\\d{2}</lastmod>`,

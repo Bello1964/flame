@@ -5251,6 +5251,86 @@ export const sharedSchemas: Record<string, Record<string, unknown>> = {
     type: 'string',
     enum: ['BAR_ABS', 'KPA_ABS', 'PSIA'],
   },
+  ProductPage: {
+    anyOf: [
+      {
+        type: 'object',
+        properties: {
+          path: {
+            type: 'string',
+            enum: ['/gas-flaring-emissions'],
+          },
+          meta: {
+            type: 'string',
+            enum: ['gasFlaring'],
+          },
+          name: {
+            type: 'string',
+            enum: ['Gas-flaring emissions'],
+          },
+        },
+        required: ['path', 'meta', 'name'],
+        additionalProperties: false,
+      },
+      {
+        type: 'object',
+        properties: {
+          path: {
+            type: 'string',
+            enum: ['/gas-venting-emissions'],
+          },
+          meta: {
+            type: 'string',
+            enum: ['gasVenting'],
+          },
+          name: {
+            type: 'string',
+            enum: ['Gas-venting emissions'],
+          },
+        },
+        required: ['path', 'meta', 'name'],
+        additionalProperties: false,
+      },
+      {
+        type: 'object',
+        properties: {
+          path: {
+            type: 'string',
+            enum: ['/nuprc-reporting'],
+          },
+          meta: {
+            type: 'string',
+            enum: ['nuprcReporting'],
+          },
+          name: {
+            type: 'string',
+            enum: ['NUPRC reporting'],
+          },
+        },
+        required: ['path', 'meta', 'name'],
+        additionalProperties: false,
+      },
+      {
+        type: 'object',
+        properties: {
+          path: {
+            type: 'string',
+            enum: ['/how-it-works'],
+          },
+          meta: {
+            type: 'string',
+            enum: ['howItWorks'],
+          },
+          name: {
+            type: 'string',
+            enum: ['How it works'],
+          },
+        },
+        required: ['path', 'meta', 'name'],
+        additionalProperties: false,
+      },
+    ],
+  },
   RateUnit: {
     type: 'string',
     enum: ['MMSCF_PER_DAY', 'MMSM3_PER_DAY', 'SM3_PER_DAY'],

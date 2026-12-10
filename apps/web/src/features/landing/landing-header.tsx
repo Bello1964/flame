@@ -1,4 +1,5 @@
-import { Link, useNavigate } from 'react-router';
+import { Link, NavLink, useNavigate } from 'react-router';
+import { PRODUCT_PAGES, type ProductPage } from '@flame/shared';
 import { toast } from 'sonner';
 import { ArrowRight, ChevronDown, LogOut } from 'lucide-react';
 import { BrandLockup } from '@/components/brand';
@@ -18,12 +19,17 @@ import { useLogout, useSession } from '@/features/auth/session';
 import { useHydrated } from '@/lib/use-hydrated';
 import { WRAP } from './styles';
 
+/** The product pages and the methodology: links, so every public page can reach the others. */
+const NAV_LABEL: Record<ProductPage['path'], string> = {
+  '/gas-flaring-emissions': 'Flaring',
+  '/gas-venting-emissions': 'Venting',
+  '/nuprc-reporting': 'NUPRC reporting',
+  '/how-it-works': 'How it works',
+};
+
 const NAV = [
-  { href: '#platform', label: 'Platform' },
-  { href: '#workflow', label: 'How it works' },
-  { href: '#integrity', label: 'Integrity' },
-  { href: '#reporting', label: 'Reporting' },
-  { href: '#questions', label: 'Questions' },
+  ...PRODUCT_PAGES.map((page) => ({ to: page.path, label: NAV_LABEL[page.path] })),
+  { to: '/methodology', label: 'Methodology' },
 ];
 
 const ON_DARK_FOCUS =
@@ -120,7 +126,7 @@ function AccountActions() {
   );
 }
 
-/** Sits over the hero's Basalt: the lockup, section anchors and account actions. */
+/** Sits over the hero's Basalt: the lockup, links to the product pages and account actions. */
 export function LandingHeader() {
   return (
     <header className="absolute inset-x-0 top-0 z-20">
@@ -133,19 +139,23 @@ export function LandingHeader() {
         <Link to="/" className={cn('rounded-sm', ON_DARK_FOCUS)} aria-label="Flame home">
           <BrandLockup />
         </Link>
-        <nav aria-label="Sections" className="max-lg:hidden">
+        <nav aria-label="Product" className="max-lg:hidden">
           <ul className="flex items-center gap-1">
             {NAV.map((item) => (
-              <li key={item.href}>
-                <a
-                  href={item.href}
-                  className={cn(
-                    'rounded-sm px-3 py-2 text-sm text-muted-light transition-colors hover:text-limestone',
-                    ON_DARK_FOCUS,
-                  )}
+              <li key={item.to}>
+                <NavLink
+                  to={item.to}
+                  end
+                  className={({ isActive }) =>
+                    cn(
+                      'rounded-sm px-3 py-2 text-sm transition-colors hover:text-limestone',
+                      isActive ? 'text-limestone' : 'text-muted-light',
+                      ON_DARK_FOCUS,
+                    )
+                  }
                 >
                   {item.label}
-                </a>
+                </NavLink>
               </li>
             ))}
           </ul>

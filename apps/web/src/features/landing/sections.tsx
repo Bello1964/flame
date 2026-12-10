@@ -5,10 +5,12 @@ import { BrandLockup } from '@/components/brand';
 import { Button } from '@/components/ui/button';
 import flaresAmongPalms from '@/assets/landing/webpic.jpg';
 import { PrimaryAction } from './primary-action';
+import { DisplayHeading, Eyebrow } from './editorial';
 import { Reveal } from './reveal';
 import { GHOST_ON_DARK, WRAP } from './styles';
 import { cn } from '@/lib/utils';
 import { CONTACT_EMAIL, PRODUCT_NAME } from '@/lib/brand';
+import { PRODUCT_PAGES } from '@flame/shared';
 
 /*
  * The public homepage below the hero. Every claim here describes what the product does
@@ -16,35 +18,9 @@ import { CONTACT_EMAIL, PRODUCT_NAME } from '@/lib/brand';
  * results, certifications or partnerships are claimed.
  */
 
-function Eyebrow({ children, tone = 'light' }: { children: ReactNode; tone?: 'light' | 'dark' }) {
-  return (
-    <p className={cn('eyebrow', tone === 'light' ? 'text-oxide' : 'text-patina-on-dark')}>
-      {children}
-    </p>
-  );
-}
-
-function DisplayHeading({
-  id,
-  children,
-  className,
-}: {
-  id: string;
-  children: ReactNode;
-  className?: string;
-}) {
-  return (
-    <h2
-      id={id}
-      className={cn(
-        'mt-5 font-display text-display-sm tracking-[-0.01em] text-balance md:text-display',
-        className,
-      )}
-    >
-      {children}
-    </h2>
-  );
-}
+/** A "read more" link on Limestone. */
+const MORE_LINK =
+  'inline-flex items-center gap-1.5 rounded-sm text-sm font-medium text-oxide underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2';
 
 // ─── The problem ─────────────────────────────────────────────────────────────
 
@@ -175,6 +151,10 @@ export function Workflow() {
             Each stage builds on the one before it. Here is exactly what is available today, and
             what is not built yet.
           </p>
+          <Link to="/how-it-works" className={cn(MORE_LINK, 'mt-6')}>
+            Every step, and who does it
+            <ArrowUpRight className="size-4" aria-hidden />
+          </Link>
         </Reveal>
         <ol className="border-t border-basalt">
           {STAGES.map((stage, i) => (
@@ -389,6 +369,10 @@ export function Reporting() {
           {PRODUCT_NAME} prepares the figures; you submit them. It does not submit to NUPRC on your
           behalf and does not claim regulatory compliance or independent verification.
         </p>
+        <Link to="/nuprc-reporting" className={cn(MORE_LINK, 'mt-6')}>
+          What the NUPRC reports contain
+          <ArrowUpRight className="size-4" aria-hidden />
+        </Link>
       </div>
     </section>
   );
@@ -561,14 +545,25 @@ export function LandingFooter() {
             Emissions figures are not carbon credits. {PRODUCT_NAME} does not claim regulatory
             compliance or independent verification.
           </p>
-          <p className="flex flex-wrap gap-x-5 gap-y-1">
-            <Link to="/methodology" className={FOOTER_LINK}>
-              Read how emissions are calculated
-            </Link>
-            <Link to="/docs" className={FOOTER_LINK}>
-              API reference
-            </Link>
-          </p>
+          <ul className="flex flex-wrap gap-x-5 gap-y-1" aria-label="Pages">
+            {PRODUCT_PAGES.map((page) => (
+              <li key={page.path}>
+                <Link to={page.path} className={FOOTER_LINK}>
+                  {page.name}
+                </Link>
+              </li>
+            ))}
+            <li>
+              <Link to="/methodology" className={FOOTER_LINK}>
+                Read how emissions are calculated
+              </Link>
+            </li>
+            <li>
+              <Link to="/docs" className={FOOTER_LINK}>
+                API reference
+              </Link>
+            </li>
+          </ul>
         </div>
         <p className="figure text-xs">
           © {__BUILD_YEAR__} {PRODUCT_NAME}

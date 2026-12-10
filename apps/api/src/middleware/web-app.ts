@@ -5,6 +5,7 @@ import express, { Router, type RequestHandler } from 'express';
 import {
   classifySitePage,
   methodologyEditionMeta,
+  PRODUCT_PAGES,
   SITE_NAME,
   SITE_PAGE_META,
   type SitePageKind,
@@ -26,16 +27,40 @@ export const ROOT = /<div id="root">\s*<!--boot-->[\s\S]*?<!--\/boot-->\s*<\/div
 /** The template's placeholder title, replaced by the page's head. */
 export const TITLE = /<title>[^<]*<\/title>/;
 
-/** Pages built to HTML at build time (apps/web/scripts/prerender.js), by path. */
+/** One page built to HTML at build time, as listed in dist/prerendered/manifest.json. */
+interface PrerenderedEntry {
+  path: string;
+  /** File names in dist/prerendered/: the #root markup and the tags it needs in <head>. */
+  body: string;
+  head: string;
+}
+
+function isPrerenderedEntry(value: unknown): value is PrerenderedEntry {
+  if (typeof value !== 'object' || value === null) return false;
+  const entry = value as Record<string, unknown>;
+  const file = (name: unknown) =>
+    typeof name === 'string' && /^[a-z0-9-]+(\.head)?\.html$/.test(name);
+  return typeof entry.path === 'string' && file(entry.body) && file(entry.head);
+}
+
+/**
+ * Pages built to HTML at build time (apps/web/scripts/prerender.js), by path. Only
+ * public pages are used (the caller checks), and only file names of the expected form
+ * are read.
+ */
 function readPrerendered(distDir: string): Map<string, { body: string; head: string }> {
   const pages = new Map<string, { body: string; head: string }>();
   const dir = path.join(distDir, 'prerendered');
-  const body = path.join(dir, 'landing.html');
-  if (existsSync(body)) {
-    const head = path.join(dir, 'landing.head.html');
-    pages.set('/', {
-      body: readFileSync(body, 'utf8'),
-      head: existsSync(head) ? readFileSync(head, 'utf8') : '',
+  const manifest = path.join(dir, 'manifest.json');
+  if (!existsSync(manifest)) return pages;
+  const entries: unknown = JSON.parse(readFileSync(manifest, 'utf8'));
+  if (!Array.isArray(entries) || !entries.every(isPrerenderedEntry)) {
+    throw new Error('dist/prerendered/manifest.json is not a list of pre-rendered pages');
+  }
+  for (const entry of entries) {
+    pages.set(entry.path, {
+      body: readFileSync(path.join(dir, entry.body), 'utf8'),
+      head: readFileSync(path.join(dir, entry.head), 'utf8'),
     });
   }
   return pages;
@@ -60,6 +85,17 @@ async function pageHead(
   }
   if (pathname === '/')
     return { head: { ...SITE_PAGE_META.home, canonicalPath: '/' }, found: true };
+  const product = PRODUCT_PAGES.find((page) => page.path === pathname);
+  if (product) {
+    return {
+      head: {
+        ...SITE_PAGE_META[product.meta],
+        canonicalPath: pathname,
+        breadcrumbs: [HOME_CRUMB, { name: product.name, path: pathname }],
+      },
+      found: true,
+    };
+  }
   if (pathname === '/methodology') {
     return {
       head: {

@@ -7,7 +7,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import express from 'express';
 import { pinoHttp } from 'pino-http';
 import request from 'supertest';
-import { SITE_PAGE_META } from '@flame/shared';
+import { PRODUCT_PAGES, SITE_PAGE_META } from '@flame/shared';
 import {
   approvedMethodology,
   createUser,
@@ -27,7 +27,8 @@ writeFileSync(
   path.join(dist, 'index.html'),
   `<!doctype html><html><head><title>Flame</title></head><body><div id="root"><!--boot-->${SHELL}<!--/boot--></div></body></html>`,
 );
-// A pre-rendered homepage, as apps/web/scripts/prerender.js writes it.
+// Pre-rendered pages, as apps/web/scripts/prerender.js writes them: the homepage and one
+// product page, listed in the manifest.
 mkdirSync(path.join(dist, 'prerendered'));
 writeFileSync(
   path.join(dist, 'prerendered', 'landing.html'),
@@ -36,6 +37,18 @@ writeFileSync(
 writeFileSync(
   path.join(dist, 'prerendered', 'landing.head.html'),
   '<link rel="preload" as="image" href="/assets/hero.webp"/>',
+);
+writeFileSync(
+  path.join(dist, 'prerendered', 'how-it-works.html'),
+  '<main id="prerendered-how">Steps</main>',
+);
+writeFileSync(path.join(dist, 'prerendered', 'how-it-works.head.html'), '');
+writeFileSync(
+  path.join(dist, 'prerendered', 'manifest.json'),
+  JSON.stringify([
+    { path: '/', body: 'landing.html', head: 'landing.head.html' },
+    { path: '/how-it-works', body: 'how-it-works.html', head: 'how-it-works.head.html' },
+  ]),
 );
 writeFileSync(path.join(dist, 'assets', 'index-abc123.js'), 'console.info(1);');
 writeFileSync(path.join(dist, 'favicon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
@@ -62,7 +75,7 @@ describe('serving the web app from the API origin', () => {
   });
 
   it('lets search engines list public pages and keeps the rest out', async () => {
-    for (const url of ['/', '/methodology', '/docs']) {
+    for (const url of ['/', ...PRODUCT_PAGES.map((page) => page.path), '/methodology', '/docs']) {
       const res = await request(app).get(url);
       expect(res.status, url).toBe(200);
       expect(res.headers['x-robots-tag'], url).toBeUndefined();
@@ -340,5 +353,77 @@ describe('review fixes: serving pre-rendered pages', () => {
     expect(res.text).toContain(
       `<link rel="canonical" href="https://flameops.app/methodology/editions/${id}" />`,
     );
+  });
+});
+
+describe('product pages (SEO PR C1)', () => {
+  const ORIGIN = 'https://flameops.app';
+  const canonical = makeApp({
+    webAppDir: dist,
+    config: { ...testConfig, webOrigin: ORIGIN, publicOrigin: ORIGIN, trustProxy: 1 },
+  });
+  const get = (url: string) =>
+    request(canonical)
+      .get(url)
+      .set('X-Forwarded-Host', 'flameops.app')
+      .set('X-Forwarded-Proto', 'https');
+
+  it.each(PRODUCT_PAGES.map((page) => [page.path, page] as const))(
+    '%s has its own head, canonical address and breadcrumb',
+    async (url, page) => {
+      const res = await get(url);
+      expect(res.status).toBe(200);
+      expect(res.headers['x-robots-tag']).toBeUndefined();
+      const meta = SITE_PAGE_META[page.meta];
+      expect(res.text).toContain(`<title>${meta.title}</title>`);
+      expect(res.text).toContain(`<link rel="canonical" href="${ORIGIN}${url}" />`);
+      const crumbs = [...res.text.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/g)]
+        .map((m) => JSON.parse(m[1] ?? '') as { '@type': string; itemListElement?: unknown })
+        .find((item) => item['@type'] === 'BreadcrumbList');
+      expect(crumbs?.itemListElement).toEqual([
+        { '@type': 'ListItem', position: 1, name: 'Flame', item: `${ORIGIN}/` },
+        { '@type': 'ListItem', position: 2, name: page.name, item: `${ORIGIN}${url}` },
+      ]);
+    },
+  );
+
+  it('sends a pre-rendered product page with its HTML in #root', async () => {
+    const res = await request(app).get('/how-it-works').set('Accept-Encoding', 'gzip');
+    expect(res.headers['content-encoding']).toBe('gzip');
+    expect(res.text).toContain('<div id="root" data-prerendered><main id="prerendered-how">');
+    expect(res.text).not.toContain('prerendered-home');
+  });
+
+  it('sends a product page without a pre-rendered build as the app', async () => {
+    const res = await request(app).get('/nuprc-reporting');
+    expect(res.status).toBe(200);
+    expect(res.text).toContain(SHELL);
+    expect(res.text).not.toContain('data-prerendered');
+  });
+
+  it('answers a product path with anything after it with 404', async () => {
+    for (const url of ['/how-it-works/x', '/gas-flaring-emissions.html', '/NUPRC-REPORTING']) {
+      expect((await request(app).get(url)).status, url).toBe(404);
+    }
+  });
+
+  it('refuses a manifest that names a file outside dist/prerendered', () => {
+    const bad = mkdtempSync(path.join(tmpdir(), 'flame-web-bad-'));
+    try {
+      writeFileSync(path.join(bad, 'index.html'), readFileSync(path.join(dist, 'index.html')));
+      mkdirSync(path.join(bad, 'prerendered'));
+      writeFileSync(
+        path.join(bad, 'prerendered', 'manifest.json'),
+        JSON.stringify([{ path: '/', body: '../index.html', head: 'landing.head.html' }]),
+      );
+      expect(() =>
+        webAppRouter(bad, {
+          publicOrigin: null,
+          findPublishedEdition: () => Promise.resolve(null),
+        }),
+      ).toThrow(/manifest/);
+    } finally {
+      rmSync(bad, { recursive: true, force: true });
+    }
   });
 });
