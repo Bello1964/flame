@@ -68,20 +68,83 @@ function bare(value: unknown, keep: 'path' | 'origin'): unknown {
   }
 }
 
+/** Properties that may leave the browser, by exact name; everything else is dropped. */
+const KEPT = new Set([
+  // Where: rewritten below.
+  '$current_url',
+  '$pathname',
+  '$host',
+  '$referrer',
+  '$referring_domain',
+  '$session_entry_url',
+  '$session_entry_pathname',
+  '$session_entry_host',
+  '$session_entry_referrer',
+  '$session_entry_referring_domain',
+  // What browser: type and version, operating system, device type, screen, language, zone.
+  '$browser',
+  '$browser_version',
+  '$browser_language',
+  '$browser_language_prefix',
+  '$os',
+  '$os_version',
+  '$device_type',
+  '$screen_height',
+  '$screen_width',
+  '$viewport_height',
+  '$viewport_width',
+  '$timezone',
+  '$timezone_offset',
+  // PostHog's own bookkeeping: library, event and per-tab ids (held in memory only).
+  'token',
+  'distinct_id',
+  '$lib',
+  '$lib_version',
+  '$insert_id',
+  '$time',
+  '$pageview_id',
+  '$session_id',
+  '$window_id',
+  '$cookieless_mode',
+  '$process_person_profile',
+  '$is_identified',
+  '$config_defaults',
+]);
+
+/** The path of a URL, or null when it is not one. */
+function pathOf(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  try {
+    return new URL(value).pathname;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Applied to every event before it leaves the browser: every address loses its query
- * string and fragment, and another site's address (where a visitor came from) is cut to
- * its origin, since its path may say more. First-touch properties are dropped.
+ * Applied to every event before it leaves the browser (the last step before sending).
+ * Only page views of public pages pass, carrying only the properties in KEPT: no campaign
+ * or click parameters, search keywords, user-agent string or page title. Every address
+ * loses its query string and fragment; another site's address (where a visitor came
+ * from) is cut to its origin, since its path may say more. The path is taken from the
+ * page view's own address, never from where the browser is by the time it is sent.
  */
 export function stripEvent(event: CaptureResult | null): CaptureResult | null {
-  if (!event) return null;
+  if (event?.event !== '$pageview') return null;
+  const current = bare(event.properties['$current_url'], 'path');
+  const pathname = pathOf(current);
+  if (pathname === null || classifySitePage(pathname) !== 'public') return null;
   const kept: Record<string, unknown> = {};
   for (const [name, value] of Object.entries(event.properties)) {
-    if (name.startsWith('$initial_')) continue;
+    if (!KEPT.has(name)) continue;
     if (name.endsWith('referrer')) kept[name] = bare(value, 'origin');
     else if (name.endsWith('_url')) kept[name] = bare(value, 'path');
     else kept[name] = value;
   }
+  kept['$current_url'] = current;
+  kept['$pathname'] = pathname;
+  if ('$session_entry_url' in kept)
+    kept['$session_entry_pathname'] = pathOf(kept['$session_entry_url']);
   event.properties = kept;
   return event;
 }
@@ -94,13 +157,18 @@ let client: Promise<AnalyticsClient> | null = null;
 
 /** Downloads and starts PostHog once, with every optional collection switched off. */
 function loadPostHog(key: string): Promise<AnalyticsClient> {
-  // The slim build: the core alone, without the extensions every option below turns off.
-  client ??= import('posthog-js/dist/module.slim').then(({ default: posthog }) => {
+  // The slim build without the script loader: the core alone, unable to load any script.
+  client ??= import('posthog-js/dist/module.slim.no-external').then(({ default: posthog }) => {
     posthog.init(key, {
       api_host: POSTHOG_API_HOST,
       cookieless_mode: 'always',
       persistence: 'memory',
-      respect_dnt: true,
+      // Do Not Track and Global Privacy Control are enforced by analyticsRefusal(): in
+      // cookieless mode PostHog's own respect_dnt has no effect.
+      // Never read from the address (?__posthog_debug=true would store a flag).
+      debug: false,
+      // No utm_*, click ids, li_fat_id cookie or search keywords from the address.
+      save_campaign_params: false,
       person_profiles: 'never',
       autocapture: false,
       capture_pageview: false,

@@ -128,44 +128,98 @@ describe('public page views', () => {
 
   it('keeps working when the library cannot be loaded', async () => {
     const router = createMemoryRouter([{ path: '*', element: null }]);
-    const stop = trackPublicPageviews(router, () => Promise.reject(new Error('blocked')));
+    const load = vi.fn(() => Promise.reject(new Error('blocked')));
+    const stop = trackPublicPageviews(router, load);
     await router.navigate('/contact');
+    await router.navigate('/how-it-works');
     await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(load).toHaveBeenCalledTimes(3); // '/', then each new page: no unhandled error.
+    stop();
+  });
+
+  it('does not count the draft legal pages or unknown addresses', async () => {
+    const { router, views, settle, stop } = setup('/privacy');
+    await router.navigate('/terms');
+    await router.navigate('/about');
+    await router.navigate('/no-such-page');
+    await settle();
+    expect(views).toEqual([]);
     stop();
   });
 });
 
+const pageview = (properties: Record<string, unknown>, event = '$pageview') =>
+  ({ event, properties }) as unknown as CaptureResult;
+
 describe('stripEvent', () => {
-  it('removes query strings and fragments, and cuts other sites to their origin', () => {
-    const event = {
-      event: '$pageview',
-      properties: {
+  it('keeps only listed properties, without queries, fragments or other sites’ paths', () => {
+    const stripped = stripEvent(
+      pageview({
         $current_url: 'https://flameops.app/contact?email=ada@example.com#x',
+        $pathname: '/contact',
+        $host: 'flameops.app',
         $session_entry_url: 'https://flameops.app/?utm_source=mail&id=42',
+        $session_entry_pathname: '/',
         $referrer: 'https://www.google.com/search?q=flaring+delta+energy',
         $session_entry_referrer: 'https://news.example/story/123?ref=abc',
         $referring_domain: 'www.google.com',
+        $browser: 'Firefox',
+        $timezone: 'Africa/Lagos',
+        // Never sent: campaign and click parameters, search terms, first touch,
+        // the full user-agent string and the page title.
+        utm_source: 'newsletter',
+        gclid: '<masked>',
+        ph_keyword: 'flaring delta energy',
+        $search_engine: 'google',
+        $session_entry_utm_source: 'newsletter',
         $initial_current_url: 'https://flameops.app/?token=1',
-        $initial_referrer: 'https://x.example/path',
-        $pathname: '/contact',
-      },
-    } as unknown as CaptureResult;
-    expect(stripEvent(event)?.properties).toEqual({
+        $raw_user_agent: 'Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0',
+        title: 'Sign in · Flame',
+      }),
+    );
+    expect(stripped?.properties).toEqual({
       $current_url: 'https://flameops.app/contact',
+      $pathname: '/contact',
+      $host: 'flameops.app',
       $session_entry_url: 'https://flameops.app/',
+      $session_entry_pathname: '/',
       $referrer: 'https://www.google.com',
       $session_entry_referrer: 'https://news.example',
       $referring_domain: 'www.google.com',
-      $pathname: '/contact',
+      $browser: 'Firefox',
+      $timezone: 'Africa/Lagos',
     });
   });
 
-  it('leaves non-URL values alone', () => {
-    const event = {
-      event: '$pageview',
-      properties: { $referrer: '$direct', $current_url: 42 },
-    } as unknown as CaptureResult;
-    expect(stripEvent(event)?.properties).toEqual({ $referrer: '$direct', $current_url: 42 });
+  it('takes the path from the page view, not from where the browser is when it is sent', () => {
+    // The library arrived after the visitor had moved on to sign in.
+    const stripped = stripEvent(
+      pageview({ $current_url: 'https://flameops.app/', $pathname: '/login', title: 'Sign in' }),
+    );
+    expect(stripped?.properties).toEqual({ $current_url: 'https://flameops.app/', $pathname: '/' });
+  });
+
+  it('drops anything but a page view of a public page', () => {
+    for (const url of [
+      'https://flameops.app/login',
+      'https://flameops.app/reset-password/abc123',
+      'https://flameops.app/admin/enquiries',
+      'https://flameops.app/privacy',
+      'not a url',
+    ]) {
+      expect(stripEvent(pageview({ $current_url: url })), url).toBeNull();
+    }
+    expect(
+      stripEvent(pageview({ $current_url: 'https://flameops.app/' }, '$autocapture')),
+    ).toBeNull();
+    expect(stripEvent(pageview({}))).toBeNull();
     expect(stripEvent(null)).toBeNull();
+  });
+
+  it('leaves a direct visit’s referrer as it is', () => {
+    const stripped = stripEvent(
+      pageview({ $current_url: 'https://flameops.app/', $referrer: '$direct' }),
+    );
+    expect(stripped?.properties['$referrer']).toBe('$direct');
   });
 });

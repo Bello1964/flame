@@ -21,15 +21,18 @@ export function AnalyticsChoice() {
   if (refusal === 'gpc' || refusal === 'dnt') {
     return <p className="font-medium">{REFUSED_BY_BROWSER[refusal]}</p>;
   }
+  if (!enabled) {
+    return (
+      <p className="font-medium" role="status">
+        Analytics is not switched on for this site at the moment, so nothing is sent.
+      </p>
+    );
+  }
   const off = refusal === 'opted-out';
   return (
     <div className="space-y-3 rounded-md border border-border bg-card p-4">
       <p className="text-sm" role="status">
-        {!enabled
-          ? 'Analytics is not switched on for this site at the moment.'
-          : off
-            ? 'Analytics is turned off in this browser.'
-            : 'Analytics is on in this browser.'}
+        {off ? 'Analytics is turned off in this browser.' : 'Analytics is on in this browser.'}
       </p>
       <Button
         type="button"

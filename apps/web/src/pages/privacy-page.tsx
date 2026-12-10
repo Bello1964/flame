@@ -116,16 +116,18 @@ export function PrivacyPage() {
         </p>
         <p>
           <strong>What is sent:</strong> the page’s address without anything after a <code>?</code>{' '}
-          or <code>#</code>, the website that sent you (its name only), and your browser, operating
-          system, device type, screen size, language and time zone, and the page’s title. No session
-          recordings, clicks, keystrokes or form contents are collected, and a visit is never linked
-          to your name, your email address or a Flame account.
+          or <code>#</code>; the website that sent you, without the page on it; your browser and its
+          version, operating system, device type, screen and window size, language and time zone;
+          and a random number for the open browser tab, held only in memory and gone when the tab
+          closes. Campaign tags and search terms in an address, page titles, session recordings,
+          clicks, keystrokes and form contents are not collected, and a visit is never linked to
+          your name, your email address or a Flame account.
         </p>
         <p>
           <strong>No cookies:</strong> PostHog runs in its cookieless mode. To tell one visitor from
           another during a day, PostHog’s servers combine your IP address and browser details with a
-          secret that changes every day and keep only a one-way hash of the result; visits on
-          different days cannot be linked. PostHog is set to discard IP addresses rather than store
+          secret that changes every day and keep only a one-way hash of the result; PostHog does not
+          link visits on different days. PostHog is set to discard IP addresses rather than store
           them.{' '}
           <ToConfirm>
             whether PostHog derives an approximate location (country, city) before discarding the IP
@@ -135,7 +137,7 @@ export function PrivacyPage() {
         <p>
           <strong>Why, and on what basis:</strong> our legitimate interest in knowing which pages
           visitors find useful, so we can improve them. Because nothing is stored on your device and
-          you cannot be identified from what is kept, we do not ask for consent first.
+          we do not use what is kept to identify anyone, we do not ask for consent first.
         </p>
         <p>
           <strong>Turning it off:</strong> if your browser sends the Global Privacy Control or Do
