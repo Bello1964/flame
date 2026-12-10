@@ -11,7 +11,7 @@ export const ENQUIRY_RETENTION_MONTHS = 24;
  * The version of the privacy notice a sender agrees to. Stored with each enquiry; change
  * it whenever the notice's text changes.
  */
-export const PRIVACY_NOTICE_VERSION = '2026-12-10-draft-2';
+export const PRIVACY_NOTICE_VERSION = '2026-12-10-draft-3';
 
 /** Maximum lengths, the same in the form, the API and the database. */
 export const ENQUIRY_LIMITS = {

@@ -53,6 +53,7 @@ export const testConfig: AppConfig = {
     rateLimit: { windowMs: 60_000, maxPerIp: 1_000, maxPerEmail: 1_000 },
     maxReceiptsPerHour: 1_000,
   },
+  posthogKey: null,
 };
 
 export function makeApp(overrides: Partial<AppDependencies> = {}): Express {

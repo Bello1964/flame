@@ -302,6 +302,18 @@ Decisions confirmed with the product owner on 2026-12-10. Code: `apps/api/src/mo
 - **Audit.** `enquiry.received` (no actor, no IP address, no personal data), `enquiry.read` (the administrator), `enquiry.deleted_by_retention` (a count only), `enquiry.deleted_on_request` (the administrator; the enquiry id only).
 - **Draft pages.** About, Privacy and Terms are public but unlisted (noindex, not in the sitemap) and say they are drafts, with the points still to confirm marked, until the product owner approves the final text.
 
+### 7.5 Product analytics (SEO PR D)
+
+Decisions confirmed with the product owner on 2026-12-10: PostHog (`posthog-js`), EU region, cookieless, no consent banner, declared in the privacy notice (section 5) with how to opt out; GA4 is not used. Code: `apps/web/src/lib/analytics.ts`, `features/analytics/analytics-choice.tsx`; `packages/shared/src/analytics.ts`; the key in `config/env.ts`, `middleware/web-app.ts`, the CSP in `app.ts`.
+
+- **Off until configured.** `POSTHOG_KEY` (a project key, `phc_…`; a personal `phx_` key or anything else is refused at start-up) is configuration, never code. When set, the server puts it in every page as `<meta name="flame-analytics-key">`; without it there is no meta, `connect-src` stays `'self'`, and the library is never downloaded. Changing it needs a restart, not a rebuild.
+- **What is counted.** Page views of public pages only (`classifySitePage(path) === 'public'`): the first page and each new path, not a change of query string or hash. Sign-in, one-time links and the signed-in app are never counted, and the library (its own chunk) is downloaded only for a view that is sent. No autocapture, page-leave, heatmaps, dead or rage clicks, web vitals, exceptions, session recording, surveys, experiments or feature flags; no person profiles (`person_profiles: 'never'`), and nothing ties a view to an account.
+- **Nothing stored in the browser.** `cookieless_mode: 'always'` with memory persistence: PostHog identifies a visitor within a day by a server-side hash with a daily salt. Before setting the key, turn on **Cookieless server hash mode** and **Discard client IP data** in the PostHog project settings (without the first, PostHog drops the events).
+- **Addresses.** `before_send` removes the query string and fragment from every `*_url` property, cuts every `*referrer` to its origin, and drops `$initial_*` properties.
+- **Refusal.** Nothing is sent when the browser signals Global Privacy Control or Do Not Track, or the visitor turned analytics off on the privacy page; that choice is the only thing stored (`localStorage['flame-analytics-off']`), and it is checked before every view.
+- **CSP.** With a key, `connect-src` adds `https://eu.i.posthog.com` (events) and nothing else. `script-src` is unchanged: the slim build (`posthog-js/dist/module.slim`, its own lazy chunk) with `disable_external_dependency_loading` and `advanced_disable_flags` loads no script and fetches no settings (checked: one request per view, to `/e/`, and no cookie, local or session storage written).
+- **Notice.** Any change to what is collected changes the privacy notice and `PRIVACY_NOTICE_VERSION`.
+
 ## 8. Calculation integrity
 
 **Implemented** (Milestone 3, §8.1). Each calculation result stores: emission-factor identifiers and versions, factor sources, methodology and version, GWP values and source, original and standardised inputs, assumptions, formula, calculation timestamp and calculation version.

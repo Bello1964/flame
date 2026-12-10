@@ -3,10 +3,12 @@ import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import path from 'node:path';
 import express, { Router, type RequestHandler } from 'express';
 import {
+  ANALYTICS_META_NAME,
   classifySitePage,
   CONTACT_PATH,
   DRAFT_PAGES,
   methodologyEditionMeta,
+  POSTHOG_KEY_PATTERN,
   PRODUCT_PAGES,
   SITE_NAME,
   SITE_PAGE_META,
@@ -21,6 +23,11 @@ export interface WebAppOptions {
   findPublishedEdition: (
     id: string,
   ) => Promise<{ id: string; title: string; edition: number; summary: string } | null>;
+  /**
+   * PostHog project key, given to the page in a <meta> (§7.5); null leaves it out, and
+   * analytics stays off. Already checked against POSTHOG_KEY_PATTERN, so safe in HTML.
+   */
+  analyticsKey?: string | null;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -225,6 +232,10 @@ export function webAppRouter(distDir: string, options: WebAppOptions): Router {
   const router = Router();
   // Read once: a deploy restarts the process. Every page is this template with its own head.
   const template = readFileSync(path.join(distDir, 'index.html'), 'utf8');
+  const analyticsMeta =
+    options.analyticsKey && POSTHOG_KEY_PATTERN.test(options.analyticsKey)
+      ? `\n    <meta name="${ANALYTICS_META_NAME}" content="${options.analyticsKey}" />`
+      : '';
   const prerendered = ROOT.test(template)
     ? readPrerendered(distDir)
     : new Map<string, { body: string; head: string }>();
@@ -314,10 +325,9 @@ export function webAppRouter(distDir: string, options: WebAppOptions): Router {
       .then(({ head, found, lookupError }) => {
         if (lookupError) req.log.warn({ err: lookupError }, 'Page head lookup failed');
         const page = found && kind === 'public' ? prerendered.get(req.path) : undefined;
-        const headHtml = renderHead(
-          page ? { ...head, extra: page.head } : head,
-          options.publicOrigin,
-        );
+        const headHtml =
+          renderHead(page ? { ...head, extra: page.head } : head, options.publicOrigin) +
+          analyticsMeta;
         let html = template.replace(TITLE, () => headHtml);
         if (page) {
           html = html.replace(ROOT, () => `<div id="root" data-prerendered>${page.body}</div>`);

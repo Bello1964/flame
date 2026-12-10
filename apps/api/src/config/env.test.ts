@@ -70,4 +70,16 @@ describe('loadEnv', () => {
       loadEnv({ DATABASE_URL: 'postgresql://u:p@localhost:5433/db', RESEND_API_KEY: 're_x' }),
     ).toThrow(/EMAIL_FROM/);
   });
+
+  it('takes an optional PostHog project key, and only one', () => {
+    const db = { DATABASE_URL: 'postgresql://u:p@localhost:5433/db' };
+    expect(toAppConfig(loadEnv(db)).posthogKey).toBeNull();
+    expect(toAppConfig(loadEnv({ ...db, POSTHOG_KEY: ' ' })).posthogKey).toBeNull();
+    const key = 'phc_abcdefghijklmnopqrstuvwxyz0123';
+    expect(toAppConfig(loadEnv({ ...db, POSTHOG_KEY: ` ${key} ` })).posthogKey).toBe(key);
+    // A personal API key (phx_) is secret and must never reach a browser; markup is refused.
+    for (const bad of ['phx_abcdefghijklmnopqrstuvwxyz0123', 'phc_abc"><script>x</script>']) {
+      expect(() => loadEnv({ ...db, POSTHOG_KEY: bad })).toThrow(/POSTHOG_KEY/);
+    }
+  });
 });
